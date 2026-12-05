@@ -46,10 +46,7 @@ interface IWhistleRelay {
     function mirror(uint32 matchId) external view returns (Mirror memory);
 
     /// @return True iff mirror.seq == seq and mirror.lastTickPublisherMs >= queuedAtMs + delayPlusSkewMs.
-    function isClear(uint32 matchId, uint32 seq, uint64 queuedAtMs, uint64 delayPlusSkewMs)
-        external
-        view
-        returns (bool);
+    function isClear(uint32 matchId, uint32 seq, uint64 queuedAtMs, uint64 delayPlusSkewMs) external view returns (bool);
 
     /// @return Milliseconds since the last heartbeat for this match was mirrored (type(uint64).max if never).
     function heartbeatAgeMs(uint32 matchId) external view returns (uint64);
