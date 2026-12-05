@@ -19,6 +19,10 @@ describe("schemas", () => {
   it("parses truth and guided messages", () => {
     expect(truthMessageSchema.parse({ type: "truth", runId: "r", matchId: 1, playKind: "GOAL", team: 2, trueMs: 5 }).type).toBe("truth");
     expect(truthMessageSchema.parse({ type: "guided_start", guidedId: "g", matchId: 1, scorer: "away", winner: "AWAY" }).type).toBe("guided_start");
+    expect(
+      truthMessageSchema.parse({ type: "guided_start", guidedId: "g", matchId: 1, scorer: "away", winner: "AWAY", guidedStake: "500000", snipeStake: "1000000" }),
+    ).toMatchObject({ guidedStake: "500000", snipeStake: "1000000" });
+    expect(() => truthMessageSchema.parse({ type: "guided_start", guidedId: "g", matchId: 1, scorer: "away", winner: "AWAY", snipeStake: "1 USDC" })).toThrow();
   });
 
   it("parses health and guided run responses", () => {

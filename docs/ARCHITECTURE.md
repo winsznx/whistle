@@ -197,7 +197,7 @@ sequenceDiagram
   W->>A: POST /v1/guided-run
   A->>P: POST /internal/guided (x-internal-token)
   P->>F: t = 0 listMatch (pre-match odds)
-  P-->>Bo: guided_start (scorer, winner)
+  P-->>Bo: guided_start (scorer, winner, guidedStake, snipeStake)
   P->>F: t = 2 s postPlay(KICK_OFF), heartbeats every second
   Bo->>M: maker posts a lapse and a keep offer (Base exchange)
   Bo->>M: kick-off + 4 s and + 6 s, demo wallet backs the winner (Base, Unichain books)

@@ -47,7 +47,7 @@ describe("internal HTTP", () => {
   it("requires x-internal-token and serves guided and status routes", async () => {
     const server = new InternalHttpServer(
       { host: "127.0.0.1", port: 0, token: "tok" },
-      { startGuided: () => guided, status: () => ({ ok: true }) as unknown as PublisherStatus },
+      { startGuided: async () => guided, status: () => ({ ok: true }) as unknown as PublisherStatus },
     );
     await server.start();
     cleanups.push(() => server.stop());

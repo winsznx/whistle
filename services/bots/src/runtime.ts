@@ -148,9 +148,11 @@ export class BotsRuntime {
         this.courtside?.onTruth(message).catch(fail("courtside"));
         return;
       case "guided_start":
+        this.courtside?.onGuidedStart(message);
         this.guided?.onStart(message).catch(fail("guided_start"));
         return;
       case "guided_full_time":
+        this.courtside?.onGuidedEnd(message.guidedId);
         this.guided?.onFullTime(message).catch(fail("guided_full_time"));
         return;
       default:

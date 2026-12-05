@@ -1,9 +1,9 @@
 import type { Logger } from "pino";
 import type { Address, LocalAccount } from "viem";
-import { CHAIN, CHAINS, type MarketChainId, type TruthEvent } from "@whistle/shared";
+import { CHAIN, CHAINS, type GuidedStartMessage, type MarketChainId, type TruthEvent } from "@whistle/shared";
 import type { BotsStore } from "./bots-store.js";
 import { TxRejected, type MarketOps, type PendingTx } from "./market-ops.js";
-import { favourableOutcome, MIN_ODDS, scaleStake, USDC, type OutcomeIndex } from "./strategy.js";
+import { favourableOutcome, MIN_ODDS, positiveAmount, scaleStake, USDC, type OutcomeIndex } from "./strategy.js";
 
 export interface CourtsideOptions {
   ops: ReadonlyMap<MarketChainId, MarketOps>;
@@ -47,6 +47,7 @@ export class Courtside {
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly balances = new Map<MarketChainId, bigint>();
+  private readonly guidedStakes = new Map<string, bigint>();
 
   constructor(private readonly opts: CourtsideOptions) {
     this.now = opts.now ?? Date.now;
@@ -78,6 +79,21 @@ export class Courtside {
     for (const [chainId, ops] of this.opts.ops) this.balances.set(chainId, await ops.usdcBalance(this.opts.account.address));
   }
 
+  /** Remembers the snipe stake the publisher sized to the house for this guided run's goal. */
+  onGuidedStart(msg: GuidedStartMessage): void {
+    const stake = positiveAmount(msg.snipeStake);
+    if (stake !== null) this.guidedStakes.set(msg.guidedId, stake);
+  }
+
+  onGuidedEnd(guidedId: string): void {
+    this.guidedStakes.delete(guidedId);
+  }
+
+  private stakeFor(event: TruthEvent): bigint {
+    const guided = event.guidedId === undefined ? undefined : this.guidedStakes.get(event.guidedId);
+    return guided ?? this.opts.stake ?? 2n * USDC;
+  }
+
   async onTruth(event: TruthEvent): Promise<SnipeOutcome[]> {
     const outcome = favourableOutcome(event.playKind, event.team);
     if (outcome === null) return [];
@@ -93,7 +109,7 @@ export class Courtside {
   private async snipe(t: Target, event: TruthEvent, outcome: OutcomeIndex): Promise<SnipeOutcome | null> {
     const ops = this.opts.ops.get(t.chainId);
     if (!ops) return null;
-    const desired = this.opts.stake ?? 2n * USDC;
+    const desired = this.stakeFor(event);
     let pending: PendingTx | null = null;
     let rejected: string | null = null;
     let offerId: bigint | null = null;

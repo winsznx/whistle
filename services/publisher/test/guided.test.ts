@@ -3,12 +3,22 @@ import { playKindName } from "@whistle/shared";
 import { getGuidedSteps, openDb, type Db } from "@whistle/shared/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Publisher } from "../src/engine/publisher.js";
-import { GuidedConductor, isGuidedEligible } from "../src/guided/conductor.js";
+import {
+  bookOddsFor,
+  fallbackGuidedMatch,
+  GuidedConductor,
+  guidedLiability,
+  isGuidedEligible,
+  pickGuidedMatch,
+  preGoalScorerOdds,
+} from "../src/guided/conductor.js";
 import { replaySetSchema, type ReplaySet } from "../src/replay/replay-set.js";
 import { FakeSubmitter } from "./support/fake-submitter.js";
-import { FakeReader, FEED, RecordingTruth } from "./support/fakes.js";
+import { FakeReader, FEED, houseLimitsWithBudget, RecordingTruth } from "./support/fakes.js";
 
 const replaySet: ReplaySet = replaySetSchema.parse(JSON.parse(readFileSync(new URL("../../../data/replay-set.json", import.meta.url), "utf8")));
+const STAKES = { guided: 500_000n, snipe: 1_000_000n };
+const byId = (id: number) => replaySet.matches.find((m) => m.statsbombId === id)!;
 const PARAMS = { feedLagMs: 1500, tickIntervalMs: 1000, betDelayMs: 3000, skewMs: 500, reopenDelayMs: 4000, gitCommit: "test" };
 
 function setup(latencyMs = 200) {
@@ -38,12 +48,12 @@ describe("guided run conductor", () => {
 
   it("plays list, kick-off, real goal, bet start and full time on the BUILD_SPEC schedule", async () => {
     const { db, submitter, truth, conductor, publisher } = setup();
-    const match = replaySet.matches.find(isGuidedEligible)!;
+    const match = replaySet.matches.find((m) => m.statsbombId === 3754056)!;
     const goal = match.lastGoal;
-    const run = conductor.start();
+    const run = await conductor.start();
     expect(run.status).toBe("running");
     expect(run.matchId).toBe(900_000);
-    expect(conductor.start().id).toBe(run.id);
+    expect((await conductor.start()).id).toBe(run.id);
 
     await vi.advanceTimersByTimeAsync(70_000);
     await conductor.settled();
@@ -76,7 +86,7 @@ describe("guided run conductor", () => {
     const goalTruth = truth.messages[1]!;
     expect(goalTruth.atMs - t0).toBe(30_000);
     expect(goalTruth).toMatchObject({ playKind: goal.kind, team: goal.team, matchId: 900_000, guidedId: run.id });
-    expect(truth.messages[0]).toMatchObject({ scorer: goal.team === 1 ? "home" : "away" });
+    expect(truth.messages[0]).toMatchObject({ scorer: goal.team === 1 ? "home" : "away", guidedStake: "500000", snipeStake: "1000000" });
 
     const steps = getGuidedSteps(db, run.id).map((s) => s.step);
     expect(steps).toEqual(["listed", "kickoff", "goal_true", "goal_posted", "bet_start", "full_time", "done"]);
@@ -90,7 +100,7 @@ describe("guided run conductor", () => {
 
   it("writes done only after the bots claimed on both chains", async () => {
     const { db, conductor } = setup();
-    const run = conductor.start();
+    const run = await conductor.start();
     await vi.advanceTimersByTimeAsync(55_000);
     const fullTime = getGuidedSteps(db, run.id).find((s) => s.step === "full_time");
     expect(fullTime).toBeDefined();
@@ -110,7 +120,7 @@ describe("guided run conductor", () => {
   it("marks the run failed with the reason, abandons the match and frees the lock when a transaction reverts", async () => {
     const { db, submitter, conductor } = setup();
     submitter.failWhen = (fn, args) => fn === "postPlay" && playKindName(Number(args[1])) !== "KICK_OFF" && playKindName(Number(args[1])) !== "ABANDONED";
-    const run = conductor.start();
+    const run = await conductor.start();
     await vi.advanceTimersByTimeAsync(40_000);
     await conductor.settled();
     const view = conductor.view(run.id)!;
@@ -119,7 +129,7 @@ describe("guided run conductor", () => {
     expect(plays(submitter).map((p) => p.kind)).toEqual(["KICK_OFF", "ABANDONED"]);
     expect(getGuidedSteps(db, run.id).map((s) => s.step)).toEqual(["listed", "kickoff", "goal_true", "failed"]);
     expect(conductor.current).toBeNull();
-    const next = conductor.start();
+    const next = await conductor.start();
     expect(next.id).not.toBe(run.id);
     expect(next.matchId).toBe(900_001);
   });
@@ -127,7 +137,7 @@ describe("guided run conductor", () => {
   it("fails cleanly when the listing reverts, without posting anything else", async () => {
     const { submitter, conductor } = setup();
     submitter.failWhen = (fn) => fn === "listMatch";
-    const run = conductor.start();
+    const run = await conductor.start();
     await vi.advanceTimersByTimeAsync(10_000);
     await conductor.settled();
     expect(conductor.view(run.id)?.status).toBe("failed");
@@ -142,7 +152,7 @@ describe("guided run conductor", () => {
     const publisher = new Publisher({ submitter, feed: FEED, db, reader, tickIntervalMs: 1000 });
     publisher.startTicking();
     const conductor = new GuidedConductor({ publisher, truth: new RecordingTruth(), db, reader, replaySet, params: PARAMS, timings: { botsTimeoutMs: 0 } });
-    const run = conductor.start();
+    const run = await conductor.start();
     await vi.advanceTimersByTimeAsync(90_000);
     await conductor.settled();
     expect(submitter.named("repostFinalPlay")).toHaveLength(1);
@@ -152,7 +162,7 @@ describe("guided run conductor", () => {
   it("fails when a relay never mirrors FULL_TIME", async () => {
     const { reader, conductor } = setup();
     reader.mirror = () => "LIVE";
-    const run = conductor.start();
+    const run = await conductor.start();
     await vi.advanceTimersByTimeAsync(70_000);
     await conductor.settled();
     const view = conductor.view(run.id)!;
@@ -160,12 +170,72 @@ describe("guided run conductor", () => {
     expect(view.detail).toMatch(/did not mirror FULL_TIME/);
   });
 
-  it("hosts guided runs only on last goals that leave the scorer winning at odds the books can take", () => {
-    const byId = (id: number) => replaySet.matches.find((m) => m.statsbombId === id)!;
+  it("hosts guided runs only on last goals that leave the scorer winning", () => {
     expect(isGuidedEligible(byId(3754131))).toBe(false);
-    expect(isGuidedEligible(byId(3754348))).toBe(false);
+    expect(isGuidedEligible(byId(3754088))).toBe(false);
     expect(isGuidedEligible(byId(3754071))).toBe(true);
-    expect(replaySet.matches.filter(isGuidedEligible).length).toBeGreaterThan(0);
+    expect(isGuidedEligible(byId(3754056))).toBe(true);
+    expect(isGuidedEligible(byId(3754348))).toBe(true);
+  });
+
+  it("prices the guided liability like OddsMath at a 300 bps margin", () => {
+    expect(preGoalScorerOdds(byId(3754056))).toBeCloseTo(30.5, 1);
+    expect(bookOddsFor(30.5, 300)).toBe(296_116);
+    expect(bookOddsFor(1.01, 300)).toBe(10_100);
+    expect(guidedLiability(STAKES, 296_116)).toBe(42_917_400n);
+  });
+
+  it("picks the highest-odds eligible goal whose liability fits 90% of the tightest house budget", () => {
+    const house = (budget: bigint) => ({ budget, marginBps: 300 });
+    expect(pickGuidedMatch(replaySet.matches, house(50_000_000n), STAKES)?.statsbombId).toBe(3754056);
+    expect(pickGuidedMatch(replaySet.matches, house(47_000_000n), STAKES)?.statsbombId).toBe(3754071);
+    expect(pickGuidedMatch(replaySet.matches, house(5_000_000n), STAKES)?.statsbombId).toBe(3754071);
+    const lowest = replaySet.matches.filter(isGuidedEligible).sort((a, b) => preGoalScorerOdds(a) - preGoalScorerOdds(b))[0]!;
+    expect(preGoalScorerOdds(lowest)).toBeLessThan(1.02);
+    expect(pickGuidedMatch(replaySet.matches, house(10_000n), STAKES)?.statsbombId).toBe(lowest.statsbombId);
+    expect(pickGuidedMatch(replaySet.matches.filter((m) => !isGuidedEligible(m)), house(50_000_000n), STAKES)).toBeNull();
+  });
+
+  it("starts on 3754056 when every book can lose 50 USDC on an outcome", async () => {
+    const { reader, submitter, conductor } = setup();
+    reader.house = async () => houseLimitsWithBudget(50_000_000n);
+    await conductor.start();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(submitter.named("listMatch")[0]!.args[1]).toBe(byId(3754056).home);
+  });
+
+  it("starts on the lowest-odds eligible goal when no goal fits the house budget", async () => {
+    const { reader, submitter, conductor } = setup();
+    reader.house = async () => houseLimitsWithBudget(10_000n);
+    await conductor.start();
+    await vi.advanceTimersByTimeAsync(500);
+    const lowest = replaySet.matches.filter(isGuidedEligible).sort((a, b) => preGoalScorerOdds(a) - preGoalScorerOdds(b))[0]!;
+    expect(submitter.named("listMatch")[0]!.args[1]).toBe(lowest.home);
+  });
+
+  it("falls back to rotating through goals within the old 20.0 cap when the house reads fail", async () => {
+    const { reader, submitter, conductor } = setup();
+    reader.house = async () => {
+      throw new Error("rpc down");
+    };
+    const fallback = fallbackGuidedMatch(replaySet.matches, 0);
+    expect(isGuidedEligible(fallback)).toBe(true);
+    expect(preGoalScorerOdds(fallback)).toBeLessThanOrEqual(20);
+    const run = await conductor.start();
+    expect(run.status).toBe("running");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(submitter.named("listMatch")[0]!.args[1]).toBe(fallback.home);
+  });
+
+  it("falls back when the house reads hang past the deadline", async () => {
+    const { reader, submitter, conductor } = setup();
+    reader.house = () => new Promise(() => undefined);
+    const started = conductor.start();
+    expect(conductor.start()).toBe(started);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await started;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(submitter.named("listMatch")[0]!.args[1]).toBe(fallbackGuidedMatch(replaySet.matches, 0).home);
   });
 
   it("marks runs left running by a previous process as failed", () => {

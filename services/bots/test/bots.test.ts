@@ -159,6 +159,21 @@ describe("courtside bot", () => {
     expect([steps.length, steps.every((s) => s.step === "snipe_sent"), steps.map((s) => s.detail)[1]]).toEqual([5, true, "Courtside bot: Whistle exchange (Base Sepolia)"]);
   });
 
+  it("snipes the guided goal with the stake from guided_start and regular goals with 2 USDC", async () => {
+    const { courtside, base, uni } = setup();
+    courtside.onGuidedStart({ type: "guided_start", guidedId: "g-1", matchId: 7, scorer: "away", winner: "AWAY", guidedStake: "500000", snipeStake: "1000000" });
+    await courtside.onTruth({ type: "truth", runId: "run-1", matchId: 7, playKind: "GOAL", team: 2, trueMs: NOW - 400, guidedId: "g-1" });
+    const stakes = () => [...base.sent, ...uni.sent].filter((c) => c.fn === "placeBet").map((c) => (c.args as { stake: bigint }).stake);
+    expect(stakes()).toEqual(Array(4).fill(1_000_000n));
+
+    base.sent.length = 0;
+    uni.sent.length = 0;
+    courtside.onGuidedEnd("g-1");
+    await courtside.onTruth({ type: "truth", runId: "run-1", matchId: 7, playKind: "GOAL", team: 2, trueMs: NOW - 400, guidedId: "g-1" });
+    await courtside.onTruth({ type: "truth", runId: "run-1", matchId: 7, playKind: "GOAL", team: 2, trueMs: NOW - 400 });
+    expect(stakes()).toEqual(Array(8).fill(2_000_000n));
+  });
+
   it("links snipes to recorded bets and the sniped Play when reconciling", async () => {
     const { courtside, db, store } = setup();
     await courtside.onTruth({ type: "truth", runId: "run-1", matchId: 7, playKind: "GOAL", team: 2, trueMs: NOW - 100 });
@@ -254,6 +269,15 @@ describe("guided run actions", () => {
       slept: [6_000, 8_000],
       steps: 4,
     });
+  });
+
+  it("places the guided bet with the stake from guided_start", async () => {
+    const { ops, base, uni } = fakeChains();
+    const db = liveDb(NOW);
+    const actor = new GuidedActor({ ops, demo: accounts.demo, maker: accounts.maker, store: new BotsStore(db), log: silentLog, now: () => NOW, sleep: async () => undefined });
+    await actor.onStart({ type: "guided_start", guidedId: "g-3", matchId: 900001, scorer: "away", winner: "AWAY", kickoffMs: NOW, guidedStake: "500000", snipeStake: "1000000" });
+    const stakes = [...base.sent, ...uni.sent].filter((c) => c.fn === "placeBet").map((c) => (c.args as { stake: bigint }).stake);
+    expect(stakes).toEqual([500_000n, 500_000n]);
   });
 
   it("settles all four books and the exchange after full time, then claims the winning bet", async () => {

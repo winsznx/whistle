@@ -5,12 +5,13 @@ import {
   loadDeployments,
   requireAddress,
   type Deployments,
+  type MarketChainDeployment,
   type PublisherStatus,
 } from "@whistle/shared";
 import { systemContractAbi } from "@whistle/shared/abi";
 import { endRun, openDb, setMatchStatus, type Db, type MatchRow } from "@whistle/shared/db";
 import type { Address, Hex, PublicClient } from "viem";
-import { ViemChainReader, type ChainReader } from "./chain/feed.js";
+import { ViemChainReader, type ChainReader, type HouseTarget } from "./chain/feed.js";
 import { NonceManager } from "./chain/nonce-manager.js";
 import { makeChain, makePublicClient, ViemChainIo } from "./chain/viem-io.js";
 import { gitCommit, type PublisherConfig } from "./config.js";
@@ -46,6 +47,13 @@ function optionalAddress(value: string | undefined): Address | null {
   return value && /^0x[0-9a-fA-F]{40}$/.test(value) ? (value as Address) : null;
 }
 
+function houseTargets(chainId: number, client: PublicClient, chain: MarketChainDeployment): HouseTarget[] {
+  return [
+    { chainId, label: "Whistle book", client, vault: optionalAddress(chain.vault), book: optionalAddress(chain.book) },
+    { chainId, label: "Control book", client, vault: optionalAddress(chain.controlVault), book: optionalAddress(chain.controlBook) },
+  ];
+}
+
 /** Everything the publisher process runs, wired from config. Chain access needs the feed deployed and the key set. */
 export class Runtime {
   readonly db: Db;
@@ -79,7 +87,11 @@ export class Runtime {
     const uniRelay = optionalAddress(this.deployments.chains["1301"].relay);
     if (baseRelay) relays.set(CHAIN.baseSepolia, { client: this.clients.base, relay: baseRelay });
     if (uniRelay) relays.set(CHAIN.unichainSepolia, { client: this.clients.unichain, relay: uniRelay });
-    this.reader = new ViemChainReader(this.clients.unichain, feed, relays);
+    const houses = [
+      ...houseTargets(CHAIN.baseSepolia, this.clients.base, this.deployments.chains["84532"]),
+      ...houseTargets(CHAIN.unichainSepolia, this.clients.unichain, this.deployments.chains["1301"]),
+    ];
+    this.reader = new ViemChainReader(this.clients.unichain, feed, relays, houses);
     const io = new ViemChainIo(this.clients.unichain, CHAIN.unichainSepolia, config.PUBLISHER_PRIVATE_KEY as Hex);
     this.nonceManager = new NonceManager(io, undefined, undefined, log.child({ component: "nonce" }), (label, nonce, hashes) =>
       log.error({ alert: "publisher_tx_stuck", label, nonce, hashes }, "ALERT publisher transaction stuck after 3 replacements"),
@@ -116,6 +128,7 @@ export class Runtime {
       params: this.params,
       log: this.log,
       timings: { feedLagMs: 1_500, reopenDelayMs: this.config.REOPEN_DELAY_MS },
+      stakes: { guided: this.config.GUIDED_BET_STAKE, snipe: this.config.GUIDED_SNIPE_STAKE },
     });
   }
 

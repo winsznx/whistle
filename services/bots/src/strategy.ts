@@ -52,6 +52,13 @@ export function scaleStake(desired: bigint, balance: bigint, minStake: bigint, r
   return rounded >= minStake ? rounded : null;
 }
 
+/** A base-unit amount from a truth message, or null when it is absent or not positive. */
+export function positiveAmount(value: string | undefined): bigint | null {
+  if (value === undefined) return null;
+  const amount = BigInt(value);
+  return amount > 0n ? amount : null;
+}
+
 const FAVOURS_TEAM: ReadonlySet<PlayKindName> = new Set(["GOAL", "OWN_GOAL", "PENALTY_SCORED", "PENALTY_AWARDED"]);
 
 /**

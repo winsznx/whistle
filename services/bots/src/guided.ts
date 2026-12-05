@@ -3,7 +3,7 @@ import type { Address, LocalAccount } from "viem";
 import { CHAIN, CHAINS, OUTCOMES, type GuidedFullTimeMessage, type GuidedStartMessage, type MarketChainId } from "@whistle/shared";
 import type { BotsStore } from "./bots-store.js";
 import { BET_STATE, MATCH_STATUS, TxRejected, type MarketOps, type PendingTx } from "./market-ops.js";
-import { minOddsFor, PERSISTENCE, SIDE, scaleStake, sizeForBudget, USDC, type OutcomeIndex } from "./strategy.js";
+import { minOddsFor, PERSISTENCE, positiveAmount, SIDE, scaleStake, sizeForBudget, USDC, type OutcomeIndex } from "./strategy.js";
 
 export interface GuidedActorOptions {
   ops: ReadonlyMap<MarketChainId, MarketOps>;
@@ -26,6 +26,7 @@ interface GuidedState {
   matchId: number;
   winner: OutcomeIndex;
   scorer: OutcomeIndex;
+  stake: bigint | null;
   bets: Map<MarketChainId, bigint[]>;
   work: Promise<void>;
 }
@@ -65,6 +66,7 @@ export class GuidedActor {
       matchId: msg.matchId,
       winner: outcomeIndex(msg.winner),
       scorer: msg.scorer === "home" ? 0 : 2,
+      stake: positiveAmount(msg.guidedStake),
       bets: new Map(),
       work: Promise.resolve(),
     };
@@ -196,7 +198,7 @@ export class GuidedActor {
     await ops.ensureAllowance(this.opts.demo, book);
     const wait = atMs - this.now();
     if (wait > 0) await this.sleep(wait);
-    const stake = scaleStake(this.opts.betStake ?? USDC, await ops.usdcBalance(this.opts.demo.address), USDC / 2n, 0);
+    const stake = scaleStake(state.stake ?? this.opts.betStake ?? USDC, await ops.usdcBalance(this.opts.demo.address), USDC / 2n, 0);
     if (stake === null) {
       this.step(guidedId, "honest_bet_queued", chainId, null, "Guided bet: demo wallet balance too low");
       return;

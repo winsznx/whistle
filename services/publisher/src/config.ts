@@ -13,6 +13,13 @@ const privateKey = z
   .optional()
   .or(z.literal("").transform(() => undefined));
 
+const baseUnits = (fallback: bigint) =>
+  z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v.trim() === "" ? fallback.toString() : v.trim()))
+    .pipe(z.string().regex(/^[1-9]\d*$/, "must be a positive amount in base units").transform(BigInt));
+
 const envSchema = z.object({
   UNICHAIN_SEPOLIA_RPC: z.string().url().default("https://sepolia.unichain.org"),
   BASE_SEPOLIA_RPC: z.string().url().default("https://sepolia.base.org"),
@@ -32,6 +39,8 @@ const envSchema = z.object({
   REOPEN_DELAY_MS: z.coerce.number().int().nonnegative().default(4000),
   BET_DELAY_MS: z.coerce.number().int().nonnegative().default(3000),
   SKEW_MS: z.coerce.number().int().nonnegative().default(500),
+  GUIDED_BET_STAKE: baseUnits(500_000n),
+  GUIDED_SNIPE_STAKE: baseUnits(1_000_000n),
   REPLAY_SCHEDULE_ENABLED: flag(true),
   SCHEDULE_GAP_MS: z.coerce.number().int().nonnegative().default(180_000),
   DAILY_LREACT_BUDGET: z.coerce.number().nonnegative().default(150),

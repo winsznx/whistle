@@ -4,7 +4,7 @@ import { silentLogger, type Logger } from "../log.js";
 import { tokenMatches } from "./truth-ws.js";
 
 export interface InternalHandlers {
-  startGuided(): GuidedRun;
+  startGuided(): Promise<GuidedRun>;
   status(): PublisherStatus;
 }
 
@@ -31,7 +31,7 @@ export class InternalHttpServer {
     private readonly log: Logger = silentLogger,
   ) {}
 
-  handle(req: IncomingMessage, res: ServerResponse): void {
+  async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const header = req.headers["x-internal-token"];
     if (!tokenMatches(this.options.token, typeof header === "string" ? header : null)) {
       error(res, 401, "unauthorized", "missing or wrong x-internal-token");
@@ -41,7 +41,7 @@ export class InternalHttpServer {
     try {
       if (req.method === "POST" && path === "/internal/guided") {
         req.resume();
-        send(res, 200, this.handlers.startGuided());
+        send(res, 200, await this.handlers.startGuided());
         return;
       }
       if (req.method === "GET" && path === "/internal/status") {
@@ -57,7 +57,7 @@ export class InternalHttpServer {
 
   async start(): Promise<void> {
     if (!this.options.token) throw new Error("INTERNAL_TOKEN is required to serve internal HTTP");
-    const server = createServer((req, res) => this.handle(req, res));
+    const server = createServer((req, res) => void this.handle(req, res));
     server.requestTimeout = 10_000;
     this.server = server;
     await new Promise<void>((resolve, reject) => {

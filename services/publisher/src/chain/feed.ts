@@ -1,5 +1,5 @@
 import { matchStatusName, playKindIndex, type MatchStatusName, type PlayKindName, type TeamCode } from "@whistle/shared";
-import { whistleFeedAbi, whistleRelayAbi } from "@whistle/shared/abi";
+import { liquidityVaultAbi, whistleBookAbi, whistleFeedAbi, whistleRelayAbi } from "@whistle/shared/abi";
 import { encodeFunctionData, keccak256, toBytes, type Address, type Hex, type PublicClient } from "viem";
 
 export type OddsTriple = [number, number, number];
@@ -109,13 +109,36 @@ export interface OnChainMatchState {
   lastPublisherTsMs: number;
 }
 
-/** Reads the publisher needs from chain: feed state for resume, block times, and relay mirrors for the guided run. */
+/** What one house book can take right now: its vault's free assets and the book's own caps. */
+export interface HouseBookLimits {
+  chainId: number;
+  book: Address;
+  freeAssets: bigint;
+  maxExposurePerOutcome: bigint;
+  marginBps: number;
+}
+
+/** A house book and its vault on one chain; null addresses are not deployed. */
+export interface HouseTarget {
+  chainId: number;
+  label: string;
+  client: PublicClient;
+  vault: Address | null;
+  book: Address | null;
+}
+
+/**
+ * Reads the publisher needs from chain: feed state for resume, block times, and relay mirrors and house limits for the
+ * guided run.
+ */
 export interface ChainReader {
   matchState(matchId: number): Promise<OnChainMatchState>;
   lastPublisherTsMs(): Promise<number>;
   blockTimestampMs(blockNumber: bigint): Promise<number>;
   /** Mirror status of a match on a destination relay, or null if that relay is not deployed. */
   mirrorStatus(chainId: number, matchId: number): Promise<MatchStatusName | null>;
+  /** Limits of every house book (Whistle and control on each market chain). Rejects if any of them is not deployed. */
+  houseLimits(): Promise<HouseBookLimits[]>;
 }
 
 export class ViemChainReader implements ChainReader {
@@ -125,6 +148,7 @@ export class ViemChainReader implements ChainReader {
     private readonly feedClient: PublicClient,
     private readonly feed: Address,
     private readonly relays: ReadonlyMap<number, { client: PublicClient; relay: Address }>,
+    private readonly houses: readonly HouseTarget[] = [],
   ) {}
 
   async matchState(matchId: number): Promise<OnChainMatchState> {
@@ -160,5 +184,20 @@ export class ViemChainReader implements ChainReader {
     if (!target) return null;
     const mirror = await target.client.readContract({ address: target.relay, abi: whistleRelayAbi, functionName: "mirror", args: [matchId] });
     return matchStatusName(mirror.status);
+  }
+
+  async houseLimits(): Promise<HouseBookLimits[]> {
+    if (this.houses.length === 0) throw new Error("no house books configured");
+    return Promise.all(
+      this.houses.map(async ({ chainId, label, client, vault, book }) => {
+        if (!vault || !book) throw new Error(`${label} is not deployed on chain ${chainId}`);
+        const [freeAssets, maxExposurePerOutcome, marginBps] = await Promise.all([
+          client.readContract({ address: vault, abi: liquidityVaultAbi, functionName: "freeAssets" }),
+          client.readContract({ address: book, abi: whistleBookAbi, functionName: "maxExposurePerOutcome" }),
+          client.readContract({ address: book, abi: whistleBookAbi, functionName: "marginBps" }),
+        ]);
+        return { chainId, book, freeAssets, maxExposurePerOutcome, marginBps };
+      }),
+    );
   }
 }

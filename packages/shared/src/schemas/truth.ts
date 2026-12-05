@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { msSchema, outcomeSchema, playKindSchema, teamCodeSchema } from "./common.js";
+import { amountSchema, msSchema, outcomeSchema, playKindSchema, teamCodeSchema } from "./common.js";
 
 /**
  * Messages on the publisher's truth WebSocket (`/truth`, port 8787, token protected). Consumed only by the bots
@@ -23,6 +23,10 @@ export const guidedStartSchema = z.object({
   winner: outcomeSchema,
   /** Planned kick-off wall time; bots time the guided bets from it. */
   kickoffMs: msSchema.optional(),
+  /** Guided bet stake per book, base units. */
+  guidedStake: amountSchema.optional(),
+  /** Courtside snipe stake per market on the guided goal, base units. */
+  snipeStake: amountSchema.optional(),
 });
 
 export const guidedFullTimeSchema = z.object({

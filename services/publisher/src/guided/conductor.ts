@@ -12,7 +12,7 @@ import {
   type GuidedRunRow,
 } from "@whistle/shared/db";
 import type { Hex } from "viem";
-import type { ChainReader } from "../chain/feed.js";
+import type { ChainReader, HouseBookLimits } from "../chain/feed.js";
 import { systemClock, type Clock } from "../clock.js";
 import { silentLogger, type Logger } from "../log.js";
 import { fairOdds, inPlayProbabilities, preMatchModel } from "../odds/model.js";
@@ -36,6 +36,8 @@ export interface GuidedTimings {
   finalRepostAfterMs: number;
   /** How long `done` waits for the bots service to settle the books and claim on every chain. */
   botsTimeoutMs: number;
+  /** Deadline for the vault and book reads that size the guided goal; past it the run uses the fallback pick. */
+  houseReadTimeoutMs: number;
 }
 
 export const DEFAULT_GUIDED_TIMINGS: GuidedTimings = {
@@ -48,7 +50,16 @@ export const DEFAULT_GUIDED_TIMINGS: GuidedTimings = {
   mirrorTimeoutMs: 60_000,
   finalRepostAfterMs: 30_000,
   botsTimeoutMs: 45_000,
+  houseReadTimeoutMs: 5_000,
 };
+
+/** Stakes in USDC base units: the demo wallet's guided bet per book and the courtside snipe per market. */
+export interface GuidedStakes {
+  guided: bigint;
+  snipe: bigint;
+}
+
+export const DEFAULT_GUIDED_STAKES: GuidedStakes = { guided: 500_000n, snipe: 1_000_000n };
 
 
 export interface GuidedDeps {
@@ -61,6 +72,7 @@ export interface GuidedDeps {
   clock?: Clock;
   log?: Logger;
   timings?: Partial<GuidedTimings>;
+  stakes?: GuidedStakes;
 }
 
 function winnerOf(match: ReplayMatch): OutcomeName {
@@ -70,19 +82,16 @@ function winnerOf(match: ReplayMatch): OutcomeName {
 }
 
 /**
- * The courtside bot snipes the guided goal with 2 USDC on every book, and each book caps per-outcome liability at
- * 50 USDC. Above these odds the snipe reverts on the books instead of showing what the bet delay prevents.
- */
-export const GUIDED_MAX_SCORER_ODDS = 20;
-
-/**
- * A replay-set match can host the guided run when its last goal leaves the scorer winning (so the guided bet and the
- * courtside snipe back the same, eventual winner) and the scorer's fair odds just before the goal fit the books.
+ * A replay-set match can host the guided run when its last goal leaves the scorer winning, so the guided bet and the
+ * courtside snipe back the same, eventual winner.
  */
 export function isGuidedEligible(match: ReplayMatch): boolean {
+  return winnerOf(match) === (match.lastGoal.team === 1 ? "HOME" : "AWAY");
+}
+
+/** The scorer's model fair decimal odds just before the last goal: the price the guided bet and the snipe get. */
+export function preGoalScorerOdds(match: ReplayMatch): number {
   const goal = match.lastGoal;
-  const scorer: OutcomeName = goal.team === 1 ? "HOME" : "AWAY";
-  if (winnerOf(match) !== scorer) return false;
   const before = inPlayProbabilities(preMatchModel(match.closingOdds).rates, {
     status: "LIVE",
     minute: goal.minute,
@@ -92,7 +101,65 @@ export function isGuidedEligible(match: ReplayMatch): boolean {
     redCardsAway: 0,
     secondHalf: goal.period >= 2,
   });
-  return fairOdds(before)[goal.team === 1 ? 0 : 2] <= GUIDED_MAX_SCORER_ODDS;
+  return fairOdds(before)[goal.team === 1 ? 0 : 2];
+}
+
+const ODDS_ONE = 10_000;
+const MIN_BOOK_ODDS = 10_100;
+
+/** `OddsMath.bookOdds`: fair odds after the house margin, x 10_000, floored at 1.0100. */
+export function bookOddsFor(fair: number, marginBps: number): number {
+  return Math.max(MIN_BOOK_ODDS, Math.floor((Math.round(fair * ODDS_ONE) * ODDS_ONE) / (ODDS_ONE + marginBps)));
+}
+
+/** What one book must lock if both the guided bet and the snipe back the scorer at `bookOdds` (`OddsMath.liability`). */
+export function guidedLiability(stakes: GuidedStakes, bookOdds: number): bigint {
+  const lock = (stake: bigint): bigint => (stake * BigInt(bookOdds - ODDS_ONE) + BigInt(ODDS_ONE - 1)) / BigInt(ODDS_ONE);
+  return lock(stakes.guided) + lock(stakes.snipe);
+}
+
+/** The tightest of the house books: the least any one of them can lose on an outcome, and the lowest margin. */
+export interface HouseBudget {
+  budget: bigint;
+  marginBps: number;
+}
+
+export function houseBudget(limits: readonly HouseBookLimits[]): HouseBudget {
+  if (limits.length === 0) throw new GuidedRunError("no house book limits to size the guided goal");
+  const perBook = limits.map((l) => (l.freeAssets < l.maxExposurePerOutcome ? l.freeAssets : l.maxExposurePerOutcome));
+  return {
+    budget: perBook.reduce((min, b) => (b < min ? b : min)),
+    marginBps: Math.min(...limits.map((l) => l.marginBps)),
+  };
+}
+
+/** Share of the house budget the guided liability may use, in bps; the rest absorbs other bets on the same outcome. */
+const GUIDED_BUDGET_SHARE_BPS = 9_000n;
+
+/**
+ * The most informative real goal the house can cover: among eligible matches, the highest pre-goal scorer odds whose
+ * liability on both stakes fits 90% of the tightest book's budget. If none fits, the lowest-odds eligible match, which
+ * keeps the liability smallest. Null when no match is eligible.
+ */
+export function pickGuidedMatch(matches: readonly ReplayMatch[], house: HouseBudget, stakes: GuidedStakes): ReplayMatch | null {
+  const ranked = matches
+    .filter(isGuidedEligible)
+    .map((match) => ({ match, fair: preGoalScorerOdds(match) }))
+    .sort((a, b) => a.fair - b.fair);
+  if (ranked.length === 0) return null;
+  const allowance = (house.budget * GUIDED_BUDGET_SHARE_BPS) / 10_000n;
+  const fits = ranked.filter(({ fair }) => guidedLiability(stakes, bookOddsFor(fair, house.marginBps)) <= allowance);
+  return (fits.at(-1) ?? ranked[0]!).match;
+}
+
+/** Without house reads the guided run keeps to goals priced at or below these odds, which the default caps cover. */
+export const FALLBACK_MAX_SCORER_ODDS = 20;
+
+/** The pick used when the house cannot be read: rotate through eligible matches priced within the fallback cap. */
+export function fallbackGuidedMatch(matches: readonly ReplayMatch[], runCount: number): ReplayMatch {
+  const capped = matches.filter((m) => isGuidedEligible(m) && preGoalScorerOdds(m) <= FALLBACK_MAX_SCORER_ODDS);
+  const pool = capped.length > 0 ? capped : matches;
+  return pool[runCount % pool.length]!;
 }
 
 export class GuidedRunError extends Error {
@@ -105,14 +172,17 @@ export class GuidedRunError extends Error {
  */
 export class GuidedConductor {
   private active: { id: string; done: Promise<void> } | null = null;
+  private starting: Promise<GuidedRun> | null = null;
   private readonly clock: Clock;
   private readonly log: Logger;
   private readonly timings: GuidedTimings;
+  private readonly stakes: GuidedStakes;
 
   constructor(private readonly deps: GuidedDeps) {
     this.clock = deps.clock ?? systemClock;
     this.log = (deps.log ?? silentLogger).child({ component: "guided" });
     this.timings = { ...DEFAULT_GUIDED_TIMINGS, ...deps.timings };
+    this.stakes = deps.stakes ?? DEFAULT_GUIDED_STAKES;
   }
 
   /** The run in progress, if any. */
@@ -151,17 +221,25 @@ export class GuidedConductor {
     return stale;
   }
 
-  /** Starts a guided run, or returns the one already running. */
-  start(): GuidedRun {
-    if (this.active) {
-      const running = this.view(this.active.id);
-      if (running) return running;
-    }
+  /** Starts a guided run, or returns the one already running or starting. */
+  start(): Promise<GuidedRun> {
+    const running = this.active ? this.view(this.active.id) : null;
+    if (running) return Promise.resolve(running);
+    this.starting ??= this.begin().finally(() => {
+      this.starting = null;
+    });
+    return this.starting;
+  }
+
+  private async begin(): Promise<GuidedRun> {
     const { db, publisher, replaySet } = this.deps;
+    const house = await this.readHouseBudget();
     const count = (db.prepare("SELECT COUNT(*) AS n FROM guided_runs").get() as { n: number }).n;
-    const eligible = replaySet.matches.filter(isGuidedEligible);
-    const pool = eligible.length > 0 ? eligible : replaySet.matches;
-    const match = pool[count % pool.length]!;
+    const match = (house && pickGuidedMatch(replaySet.matches, house, this.stakes)) ?? fallbackGuidedMatch(replaySet.matches, count);
+    this.log.info(
+      { statsbombId: match.statsbombId, scorerOdds: preGoalScorerOdds(match), budget: house?.budget.toString() ?? null, marginBps: house?.marginBps ?? null },
+      "guided goal picked",
+    );
     const id = `guided-${randomUUID()}`;
     const runId = `run-${randomUUID()}`;
     const matchId = publisher.allocateMatchId(...GUIDED_MATCH_ID_RANGE);
@@ -195,6 +273,28 @@ export class GuidedConductor {
     const view = this.view(id);
     if (!view) throw new GuidedRunError(`guided run ${id} was not written`);
     return view;
+  }
+
+  /** The tightest house book, or null (with a warning) when the vaults and books cannot be read in time. */
+  private async readHouseBudget(): Promise<HouseBudget | null> {
+    const { reader } = this.deps;
+    if (!reader) {
+      this.log.warn("no chain reader; guided goal picked without the house budget");
+      return null;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutMs = this.timings.houseReadTimeoutMs;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`house reads took longer than ${timeoutMs} ms`)), timeoutMs);
+    });
+    try {
+      return houseBudget(await Promise.race([reader.houseLimits(), timeout]));
+    } catch (err) {
+      this.log.warn({ err: err instanceof Error ? err.message : String(err) }, "house reads failed; guided goal picked by the fallback rotation");
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Resolves when the active run (if any) has finished, successfully or not. */
@@ -283,7 +383,16 @@ export class GuidedConductor {
               listed = true;
               publisher.setMinuteSource(matchId, minuteNow);
               this.step(id, "listed", outcome.hash);
-              truth.broadcast({ type: "guided_start", guidedId: id, matchId, scorer, winner: winnerOf(match), kickoffMs: startedMs + t.kickoffAtMs });
+              truth.broadcast({
+                type: "guided_start",
+                guidedId: id,
+                matchId,
+                scorer,
+                winner: winnerOf(match),
+                kickoffMs: startedMs + t.kickoffAtMs,
+                guidedStake: this.stakes.guided.toString(),
+                snipeStake: this.stakes.snipe.toString(),
+              });
             }),
           ),
       },
