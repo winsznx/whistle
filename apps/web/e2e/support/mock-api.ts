@@ -46,7 +46,7 @@ export async function mockApi(page: Page, world: World): Promise<void> {
     }
     if (path === "/evidence") return world.evidence ? json(route, 200, world.evidence) : json(route, 404, { error: { code: "not_found", message: "no evidence" } });
     if (path === "/health") return world.health ? json(route, 200, world.health) : json(route, 503, { error: { code: "unavailable", message: "no health" } });
-    if (path === "/guided-run/current") return world.guidedCurrent ? json(route, 200, world.guidedCurrent) : json(route, 404, { error: { code: "not_found", message: "no guided run" } });
+    if (path === "/guided-run/current") return world.guidedCurrent ? json(route, 200, world.guidedCurrent) : route.fulfill({ status: 204 });
     if (path === "/guided-run" && method === "POST") {
       if (world.guidedStart.status === 200) world.guidedCurrent = world.guidedStart.body;
       return json(route, world.guidedStart.status, world.guidedStart.body);

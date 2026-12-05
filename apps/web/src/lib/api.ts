@@ -385,7 +385,7 @@ async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit
   } catch (cause) {
     throw new ApiError(0, "NETWORK", cause instanceof Error ? cause.message : "Network error");
   }
-  const body: unknown = await res.json().catch(() => null);
+  const body: unknown = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) {
     const err = z
       .object({
@@ -426,7 +426,7 @@ export const api = {
   bets: (p: { address?: string; chain?: number | null; state?: string; match?: number; cursor?: string | null }) =>
     request(`/bets${query({ address: p.address, chain: p.chain, state: p.state, match: p.match, cursor: p.cursor })}`, betsResponseSchema),
   health: () => request("/health", healthSchema),
-  guidedCurrent: () => request("/guided-run/current", guidedRunSchema),
+  guidedCurrent: () => request("/guided-run/current", guidedRunSchema.nullable()),
   guidedStart: () => request("/guided-run", guidedRunSchema, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }),
 };
 

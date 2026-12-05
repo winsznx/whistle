@@ -17,6 +17,16 @@ function server(port: number, distDir: string, env: Record<string, string>) {
   };
 }
 
+function devServer(port: number, distDir: string, env: Record<string, string>) {
+  return {
+    command: `pnpm exec next dev --webpack --port ${port}`,
+    port,
+    reuseExistingServer: !process.env.CI,
+    timeout: 120_000,
+    env: { NEXT_TELEMETRY_DISABLED: "1", NEXT_DIST_DIR: distDir, ...env },
+  };
+}
+
 /** The production configuration (real API and RPCs, real deployments file), only for `pnpm screenshots`. */
 const REAL_ENV = {
   NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL ?? "https://whistle-api.158.220.85.120.sslip.io/v1",
@@ -43,6 +53,7 @@ export default defineConfig({
   webServer: [
     server(3100, ".next-e2e-empty", { ...TEST_ENV, DEPLOYMENTS_PATH: "apps/web/e2e/fixtures/deployments.empty.json" }),
     server(3101, ".next-e2e-deployed", { ...TEST_ENV, DEPLOYMENTS_PATH: "apps/web/e2e/fixtures/deployments.json" }),
+    devServer(3103, ".next-e2e-dev", { ...TEST_ENV, DEPLOYMENTS_PATH: "apps/web/e2e/fixtures/deployments.json" }),
     ...(process.env.WHISTLE_SCREENS === "1" ? [server(3102, ".next-e2e-real", REAL_ENV)] : []),
   ],
 });

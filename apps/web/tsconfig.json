@@ -45,6 +45,8 @@
     ".next-e2e-deployed/dev/types/**/*.ts",
     ".next-e2e-real/types/**/*.ts",
     ".next-e2e-real/dev/types/**/*.ts",
+    ".next-e2e-dev/types/**/*.ts",
+    ".next-e2e-dev/dev/types/**/*.ts",
     ".next-sri/types/**/*.ts",
     ".next-sri/dev/types/**/*.ts"
   ],

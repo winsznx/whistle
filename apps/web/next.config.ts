@@ -69,6 +69,7 @@ const UNUSED_OPTIONAL_MODULES = ["@react-native-async-storage/async-storage", "p
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
   reactStrictMode: true,
+  experimental: { agentUpgrade: false },
   poweredByHeader: false,
   transpilePackages: ["@whistle/shared"],
   outputFileTracingRoot: repoRoot,

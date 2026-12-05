@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 interface Ticker {
   now: number;
@@ -38,11 +38,16 @@ function subscribe(intervalMs: number, listener: () => void): () => void {
   };
 }
 
-/** Wall clock that re-renders every `intervalMs`. Returns 0 during SSR and hydration so time-relative text never mismatches. */
+const noop = () => undefined;
+const serverNow = () => 0;
+
+/**
+ * Wall clock that re-renders every `intervalMs`. Returns 0 during SSR and hydration so time-relative text never mismatches.
+ * `subscribe` must keep its identity across renders: React resubscribes whenever it changes, and starting an idle
+ * ticker refreshes `now`, which would re-render, resubscribe and refresh again until the update-depth limit.
+ */
 export function useNow(intervalMs = 1000, enabled = true): number {
-  return useSyncExternalStore(
-    (listener) => (enabled ? subscribe(intervalMs, listener) : () => undefined),
-    () => (enabled ? tickerFor(intervalMs).now : 0),
-    () => 0,
-  );
+  const subscribeToTicker = useCallback((listener: () => void) => (enabled ? subscribe(intervalMs, listener) : noop), [intervalMs, enabled]);
+  const getSnapshot = useCallback(() => (enabled ? tickerFor(intervalMs).now : 0), [intervalMs, enabled]);
+  return useSyncExternalStore(subscribeToTicker, getSnapshot, serverNow);
 }

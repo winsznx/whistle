@@ -5,6 +5,8 @@ import { baseWorld, type World } from "./world";
 
 export const EMPTY_APP = "http://localhost:3100";
 export const DEPLOYED_APP = "http://localhost:3101";
+/** `next dev` on the deployed fixtures, for checks that need React's development warnings. */
+export const DEV_APP = "http://localhost:3103";
 
 interface Fixtures {
   world: World;
