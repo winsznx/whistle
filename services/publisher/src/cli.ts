@@ -1,4 +1,6 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { DeploymentsError } from "@whistle/shared";
 import { loadConfig } from "./config.js";
 import { REPLAY_MATCH_ID_RANGE } from "./engine/replay-runner.js";
 import { createLogger } from "./log.js";
@@ -16,6 +18,21 @@ Commands:
   replay-set                              print the committed replay set
 
 Run only one process per publisher key: two publishers would fight over nonces.`;
+
+const DEPLOYMENTS_RETRY_MS = 30_000;
+
+/** The container starts before contracts exist; idle until the manifest names them instead of crash-looping. */
+async function waitForDeployments<T>(create: () => T, log: { warn: (obj: object, msg: string) => void }): Promise<T> {
+  for (;;) {
+    try {
+      return create();
+    } catch (err) {
+      if (!(err instanceof DeploymentsError)) throw err;
+      log.warn({ reason: err.message, retryMs: DEPLOYMENTS_RETRY_MS }, "waiting for deployments");
+      await sleep(DEPLOYMENTS_RETRY_MS);
+    }
+  }
+}
 
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
@@ -48,7 +65,7 @@ async function main(): Promise<void> {
 
   switch (command) {
     case "serve": {
-      const runtime = new Runtime(config, log);
+      const runtime = await waitForDeployments(() => new Runtime(config, log), log);
       const stop = (): void => {
         log.info("shutting down");
         runtime.shutdown().finally(() => process.exit(0));
