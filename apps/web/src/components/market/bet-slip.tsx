@@ -10,6 +10,7 @@ import { CONTRACTS } from "@/lib/deployments";
 import { outcomeIndex, outcomeLabel, toBetState, toVoidReason, type OutcomeName } from "@/lib/domain";
 import { odds as fmtOdds, seconds, usdc } from "@/lib/format";
 import { DEFAULT_MAX_PRICE_AGE_MS, stopReason } from "@/lib/phase";
+import { estimateLoopGas } from "@/lib/loop-gas";
 import { decodeRevertReason, isUserRejection } from "@/lib/tx-errors";
 import type { MarketPhase } from "@/components/ui/status-pill";
 import { ProgressBar } from "@/components/ui/progress";
@@ -244,9 +245,11 @@ export function BetSlip({ chainId, matchId, home, away, outcome, phase, reads, p
   };
 
   const refundNow = async () => {
-    if (!bookAddress) return;
+    const account = wallet.address;
+    if (!bookAddress || !account) return;
+    const call = { address: bookAddress, functionName: "processQueue", args: [matchId, 25] } as const;
     try {
-      await sendTx((w) => w({ chainId, address: bookAddress, abi: whistleBookAbi, functionName: "processQueue", args: [matchId, 25] }), chainId);
+      await sendTx(async (w) => w({ chainId, abi: whistleBookAbi, ...call, gas: await estimateLoopGas(chainId, account, call) }), chainId);
     } catch (error) {
       toast.push("error", isUserRejection(error) ? "You rejected the transaction. Nothing was sent." : `The refund didn't go through: ${decodeRevertReason(error)}.`);
     }

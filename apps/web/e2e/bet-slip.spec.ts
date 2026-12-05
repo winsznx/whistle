@@ -59,6 +59,19 @@ test.describe("bet slip", () => {
     await expect(page.locator('[aria-live="polite"]')).toContainText("Voided. The feed went quiet, so nothing was matched. 1.00 USDC returned.");
   });
 
+  test("refund now sends an explicit gas limit of at least 3,000,000", async ({ page, setup, chain }) => {
+    const m = chain.markets.base;
+    m.allowance[BOOK] = 10_000_000n;
+    m.nextBetResult = "QUEUED";
+    m.params.maxWaitMs = 1n;
+    await setup({ wallet: true });
+    await page.goto(URL);
+    await connectWallet(page);
+    await page.getByTestId("bet-slip").getByRole("button", { name: "Place bet" }).click();
+    await page.getByTestId("queued-card").getByRole("button", { name: "Refund now" }).click({ timeout: 15_000 });
+    await expect.poll(() => chain.sent.find((s) => s.functionName === "processQueue")?.gas ?? 0n).toBeGreaterThanOrEqual(3_000_000n);
+  });
+
   test("rejected in the wallet", async ({ page, setup, chain }) => {
     chain.markets.base.allowance[BOOK] = 10_000_000n;
     chain.rejectNext = true;

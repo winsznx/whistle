@@ -56,7 +56,7 @@ function emptyWorld(world: World) {
 test.describe.configure({ mode: "serial" });
 
 test.afterAll(() => {
-  writeFileSync(`${OUT}/INDEX.txt`, `${new Date().toISOString()}\nfx-* use Playwright fixtures (synthetic values: commit "fixture", addresses 0x0000…0101). empty-* use an API that answers with no data and no deployed contracts. real-* use the production configuration with no interception.\n\n${written.map((f) => f.split("/").pop()).join("\n")}\n`);
+  writeFileSync(`${OUT}/INDEX.txt`, `${new Date().toISOString()}\nfx-* use Playwright fixtures (synthetic values: commit "fixture", addresses 0x0000…0101). empty-* use an API that answers with no data and no deployed contracts. real-* use the production configuration with no interception. dark-* are fixture screens in the dark theme.\n\n${written.map((f) => f.split("/").pop()).join("\n")}\n`);
 });
 
 test.describe("fixture data", () => {
@@ -339,6 +339,36 @@ test.describe("fixture data", () => {
     await shoot(page, "fx-81-how");
     await page.goto(`${DEPLOYED_APP}/nope`);
     await shoot(page, "fx-90-not-found");
+  });
+});
+
+test.describe("dark theme, fixture data", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+  });
+
+  test("dark landing", async ({ page, setup }) => {
+    await setup();
+    await page.goto(`${DEPLOYED_APP}/`);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect(page.getByTestId("live-market")).toBeVisible();
+    await shoot(page, "dark-01-landing");
+  });
+
+  test("dark match centre open", async ({ page, setup }) => {
+    await setup();
+    await page.goto(`${DEPLOYED_APP}/match/${OTHER_MATCH_ID}`);
+    await expect(page.getByTestId("status-strip")).toHaveAttribute("data-phase", "open");
+    await shoot(page, "dark-02-match-open");
+  });
+
+  test("dark match centre bet stop", async ({ page, setup, world, chain }) => {
+    chain.markets.base.mirror.open = false;
+    world.timeline[OTHER_MATCH_ID] = timeline().slice(0, -1);
+    await setup();
+    await page.goto(`${DEPLOYED_APP}/match/${OTHER_MATCH_ID}`);
+    await expect(page.getByTestId("status-strip")).toHaveAttribute("data-phase", "stop");
+    await shoot(page, "dark-03-match-bet-stop");
   });
 });
 

@@ -53,10 +53,10 @@ export function Stepper() {
               aria-current={on ? "step" : undefined}
               onClick={() => setPicked(i)}
               className={`grid w-full grid-cols-[48px_1fr] items-baseline gap-3 rounded-[16px] px-5 py-5 text-left transition-colors sm:grid-cols-[64px_1fr] sm:px-7 sm:py-6 ${
-                on ? "bg-black text-white" : "bg-transparent text-ink hover:bg-wash"
+                on ? "bg-solid text-on-solid" : "bg-transparent text-ink hover:bg-wash"
               }`}
             >
-              <span className={`num text-[1.25rem] ${on ? "text-white/70" : "text-faint"}`}>{String(i + 1).padStart(2, "0")}</span>
+              <span className={`num text-[1.25rem] ${on ? "text-on-solid/70" : "text-faint"}`}>{String(i + 1).padStart(2, "0")}</span>
               <span className={`text-[1.125rem] leading-snug sm:text-[1.375rem] ${on ? "font-medium" : ""}`}>{text}</span>
             </button>
           </li>

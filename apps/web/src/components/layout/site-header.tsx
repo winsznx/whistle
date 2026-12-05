@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { ThemeToggle } from "./theme-toggle";
 import { WalletButton } from "./wallet-button";
 
 const NAV = [
@@ -62,6 +63,7 @@ export function SiteHeader() {
           })}
         </nav>
         <div className="ml-auto flex items-center gap-2">
+          <ThemeToggle className="max-sm:hidden" />
           <WalletButton />
           <button
             type="button"
@@ -98,6 +100,9 @@ export function SiteHeader() {
                 </li>
               );
             })}
+            <li className="mt-1 border-t border-line pt-2 sm:hidden">
+              <ThemeToggle variant="row" />
+            </li>
           </ul>
         </nav>
       ) : null}

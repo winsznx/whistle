@@ -35,7 +35,7 @@ function ago(ms: number | null, now: number): ReactNode {
 function StatusBadge({ ok, okText, badText }: { ok: boolean | null; okText: string; badText: string }) {
   if (ok === null) return <span className="inline-flex items-center gap-2 text-[0.875rem] text-muted"><PhaseIcon phase="unknown" />Unknown</span>;
   return (
-    <span className={`inline-flex h-7 items-center gap-2 rounded-full px-3 text-[0.8125rem] font-semibold ${ok ? "bg-open-wash text-open-ink" : "bg-stop-wash text-stop-ink ring-1 ring-inset ring-stop-line/40"}`}>
+    <span className={`inline-flex h-7 items-center gap-2 rounded-full px-3 text-[0.8125rem] font-semibold ${ok ? "bg-open-wash text-open-ink" : "bg-stop-wash text-stop-wash-ink ring-1 ring-inset ring-stop-line/40"}`}>
       <PhaseIcon phase={ok ? "open" : "stop"} />
       {ok ? okText : badText}
     </span>

@@ -41,7 +41,7 @@ export function StatusPill({ phase, children }: { phase: MarketPhase; children?:
     phase === "open"
       ? "bg-open-wash text-open-ink"
       : phase === "stop"
-        ? "bg-stop-wash text-stop-ink ring-1 ring-inset ring-stop-line/40"
+        ? "bg-stop-wash text-stop-wash-ink ring-1 ring-inset ring-stop-line/40"
         : "bg-wash text-ink-2 ring-1 ring-inset ring-line";
   return (
     <span className={`inline-flex h-7 items-center gap-2 rounded-full px-3 text-[0.8125rem] font-semibold ${tone}`}>

@@ -84,7 +84,7 @@ export interface ChainMock {
   revertNext: string | null;
   rejectNext: boolean;
   walletChainId: number;
-  sent: { chain: ChainKey; functionName: string; args: readonly unknown[] }[];
+  sent: { chain: ChainKey; functionName: string; args: readonly unknown[]; gas: bigint | null }[];
 }
 
 const USDC = 1_000_000n;
@@ -357,9 +357,10 @@ function makeReceipt(chain: ChainKey, from: string, to: string, logs: { address:
   return hash;
 }
 
-function sendTransaction(mock: ChainMock, chain: ChainKey, tx: { from: string; to: string; data: Hex; value?: Hex }): Hex {
+function sendTransaction(mock: ChainMock, chain: ChainKey, tx: { from: string; to: string; data: Hex; value?: Hex; gas?: Hex }): Hex {
+  const gas = tx.gas ? BigInt(tx.gas) : null;
   if (chain === "lasna") {
-    mock.sent.push({ chain, functionName: "depositTo", args: [] });
+    mock.sent.push({ chain, functionName: "depositTo", args: [], gas });
     mock.lasna.debt = 0n;
     return makeReceipt(chain, tx.from, tx.to, []);
   }
@@ -368,13 +369,13 @@ function sendTransaction(mock: ChainMock, chain: ChainKey, tx: { from: string; t
   const to = tx.to.toLowerCase();
   if (to === c.usdc) {
     const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: tx.data });
-    mock.sent.push({ chain, functionName, args: args ?? [] });
+    mock.sent.push({ chain, functionName, args: args ?? [], gas });
     if (functionName === "approve") m.allowance[String(args[0]).toLowerCase()] = args[1] as bigint;
     return makeReceipt(chain, tx.from, tx.to, []);
   }
   if (to === c.book) {
     const { functionName, args } = decodeFunctionData({ abi: whistleBookAbi, data: tx.data });
-    mock.sent.push({ chain, functionName, args: args ?? [] });
+    mock.sent.push({ chain, functionName, args: args ?? [], gas });
     if (functionName === "placeBet") {
       const [matchId, outcome, stake] = args as readonly [number, number, bigint, number];
       const id = BigInt(m.bets.size + 100);
@@ -399,7 +400,7 @@ function sendTransaction(mock: ChainMock, chain: ChainKey, tx: { from: string; t
   }
   if (to === c.exchange) {
     const { functionName, args } = decodeFunctionData({ abi: whistleExchangeAbi, data: tx.data });
-    mock.sent.push({ chain, functionName, args: args ?? [] });
+    mock.sent.push({ chain, functionName, args: args ?? [], gas });
     if (functionName === "postOffer") {
       const [matchId, outcome, side, odds, size, persistence] = args as readonly [number, number, number, number, bigint, number];
       m.offers.set(BigInt(m.offers.size + 50), { maker: WALLET, matchId, outcome, side, persistence, state: 1, odds, seqPosted: m.mirror.seq, sizeRemaining: size, sizeReserved: 0n, escrow: size, sizeMatched: 0n, live: true });
@@ -416,7 +417,7 @@ function sendTransaction(mock: ChainMock, chain: ChainKey, tx: { from: string; t
   }
   if (to === c.vault) {
     const { functionName, args } = decodeFunctionData({ abi: liquidityVaultAbi, data: tx.data });
-    mock.sent.push({ chain, functionName, args: args ?? [] });
+    mock.sent.push({ chain, functionName, args: args ?? [], gas });
     if (functionName === "deposit") {
       const assets = args[0] as bigint;
       m.vault.shares += assets * 1_000_000n;
@@ -524,7 +525,7 @@ function handle(mock: ChainMock, chain: ChainKey, body: { id: unknown; method: s
           mock.revertNext = null;
           revertWith(name);
         }
-        return rpcResult(id, sendTransaction(mock, chain, params[0] as { from: string; to: string; data: Hex }));
+        return rpcResult(id, sendTransaction(mock, chain, params[0] as { from: string; to: string; data: Hex; gas?: Hex }));
       }
       default:
         return rpcError(id, -32601, `method ${method} not mocked`);

@@ -4,18 +4,22 @@ import { OTHER_MATCH_ID } from "./support/world";
 
 const SCREENS = ["/", `/match/${OTHER_MATCH_ID}`, "/bets", "/house", "/evidence", "/health", "/integrate", "/how"];
 
-for (const path of SCREENS) {
-  for (const width of [1440, 390]) {
-    test(`axe: ${path} at ${width}`, async ({ page, setup }) => {
-      await setup();
-      await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
-      await page.goto(`${DEPLOYED_APP}${path}`);
-      await page.waitForLoadState("networkidle").catch(() => undefined);
-      await page.waitForTimeout(800);
-      const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
-      const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
-      expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`)).toEqual([]);
-    });
+for (const theme of ["light", "dark"] as const) {
+  for (const path of SCREENS) {
+    for (const width of [1440, 390]) {
+      test(`axe${theme === "dark" ? " dark" : ""}: ${path} at ${width}`, async ({ page, setup }) => {
+        await setup();
+        await page.emulateMedia({ colorScheme: theme });
+        await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+        await page.goto(`${DEPLOYED_APP}${path}`);
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        await page.waitForLoadState("networkidle").catch(() => undefined);
+        await page.waitForTimeout(800);
+        const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+        const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+        expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(" | ")}`)).toEqual([]);
+      });
+    }
   }
 }
 
