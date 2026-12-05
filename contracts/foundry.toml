@@ -9,6 +9,9 @@ evm_version = "cancun"
 optimizer = true
 optimizer_runs = 10000
 via_ir = false
+# WhistleRelay implements IWhistleRelay.onPlay (13 arguments), whose ABI decoder exceeds the legacy stack limit.
+additional_compiler_profiles = [{ name = "via-ir", via_ir = true }]
+compilation_restrictions = [{ paths = "src/relay/WhistleRelay.sol", via_ir = true }]
 fs_permissions = [{ access = "read-write", path = "../deployments" }]
 
 [fuzz]
