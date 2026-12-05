@@ -118,6 +118,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Start Anvil x3, deploy contracts, start harness
         run: bash scripts/local-up.sh
+      - name: Guided run end to end on the local stack
+        run: bash scripts/local-e2e.sh
       - run: pnpm --filter @whistle/web exec playwright install --with-deps chromium
       - run: pnpm --filter @whistle/web test:e2e
       - name: Upload Playwright report

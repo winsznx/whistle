@@ -95,4 +95,20 @@ describe("replay runner (windows mode, fake chain)", () => {
     expect(posted).toEqual(runner.timeline.plays.slice(halfTime + 1).map((p) => p.kind));
     expect(posted[0]).toBe("SECOND_HALF");
   });
+
+  it("reposts FULL_TIME when a relay has not mirrored it 30 s later", async () => {
+    const db = openDb(":memory:");
+    const submitter = new FakeSubmitter(150);
+    const reader = new FakeReader();
+    reader.mirror = (chainId) => (chainId === 84532 && submitter.named("repostFinalPlay").length === 0 ? "LIVE" : "FINISHED");
+    const publisher = new Publisher({ submitter, feed: FEED, db, reader, tickIntervalMs: 1000 });
+    publisher.startTicking();
+    const runner = new ReplayRunner({ publisher, truth: new RecordingTruth(), db }, match, mapped, "windows", PARAMS);
+    const done = runner.run();
+    await vi.advanceTimersByTimeAsync(runner.timeline.endAtMs + 40_000);
+    const result = await done;
+    const reposts = submitter.named("repostFinalPlay");
+    expect(reposts).toHaveLength(1);
+    expect(reposts[0]!.args[0]).toBe(result.matchId);
+  });
 });

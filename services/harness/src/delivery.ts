@@ -121,6 +121,11 @@ export class DeliveryHarness {
     return this.subs;
   }
 
+  /** Starts delivery at the current head of every origin chain, as a restarted network would, instead of replaying history. */
+  async skipHistory(): Promise<void> {
+    for (const [chainId, client] of this.origins) this.cursors.set(chainId, await client.getBlockNumber());
+  }
+
   async refreshSubscriptions(): Promise<void> {
     const head = await this.lasna.getBlockNumber();
     if (head <= this.subsCursor) return;

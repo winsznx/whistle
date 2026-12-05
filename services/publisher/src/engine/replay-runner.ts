@@ -140,6 +140,7 @@ export class ReplayRunner {
     publisher.setMinuteSource(matchId, () => this.timeline.minuteAt(this.clock.monoMs() - anchorMono));
     let posted = 0;
     let failed = 0;
+    let finalPosted = false;
     const posts: Array<Promise<unknown>> = [];
 
     const post = (play: TimelinePlay, trueMs: number | null): void => {
@@ -160,6 +161,7 @@ export class ReplayRunner {
         })
         .then(() => {
           posted += 1;
+          if (play.kind === "FULL_TIME" || play.kind === "ABANDONED") finalPosted = true;
         })
         .catch((err: unknown) => {
           failed += 1;
@@ -200,7 +202,15 @@ export class ReplayRunner {
           trueMs: null,
           intendedPostMs: this.clock.nowMs(),
         })
+        .then(() => {
+          finalPosted = true;
+        })
         .catch((err: unknown) => this.log.error({ err: String(err) }, "could not abandon cancelled replay"));
+    }
+    if (finalPosted) {
+      await publisher
+        .confirmFinalMirrored(matchId)
+        .catch((err: unknown) => this.log.error({ err: String(err), matchId }, "final Play not mirrored on every relay"));
     }
     const remaining = publisher.getMatch(matchId);
     if (remaining && (remaining.status === "FINISHED" || remaining.status === "ABANDONED")) {

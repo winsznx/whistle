@@ -142,4 +142,13 @@ describe.skipIf(!haveArtifacts || !haveAnvil)("three-chain delivery with the rea
       [1301, true],
     ]);
   });
+
+  it("starts at the current head after skipHistory, so a restart does not replay old logs", async () => {
+    const h = harness({ [CHAIN.unichainSepolia]: PROXY_UNI, [CHAIN.baseSepolia]: PROXY_BASE });
+    await h.skipHistory();
+    expect(await h.step()).toEqual([]);
+    await send(chains.unichain.rpcUrl, feed, whistleFeedAbi, "tick", [BigInt(ts + 3), [{ matchId: 7, seq: 1, open: true, fairOdds: [21_000, 34_000, 39_000] }]]);
+    const deliveries = await h.step();
+    expect(deliveries.map((d) => [d.reactOk, d.callbacks.map((c) => c.ok)])).toEqual([[true, [true, true]]]);
+  });
 });

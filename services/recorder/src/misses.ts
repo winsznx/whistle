@@ -74,7 +74,9 @@ export class MissTracker {
 
   onFeedHop(originTx: string, kind: OriginKind, blockMs: number): void {
     if (this.pending.has(originTx) || this.opts.expectedHops.length === 0) return;
-    this.pending.set(originTx, { kind, blockMs, awaiting: new Set(this.opts.expectedHops) });
+    const seen = new Set(this.opts.store.destinationHops(originTx));
+    const awaiting = new Set(this.opts.expectedHops.filter((h) => !seen.has(h)));
+    if (awaiting.size > 0) this.pending.set(originTx, { kind, blockMs, awaiting });
   }
 
   onDestinationHop(originTx: string, hop: DestinationHop, kind: OriginKind, blockMs: number, tx: string): void {

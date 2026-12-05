@@ -1,3 +1,4 @@
+import type { ServerResponse } from "node:http";
 import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
@@ -195,6 +196,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return guidedRun(deps.db, row);
   });
 
+  const openStreams = new Set<ServerResponse>();
   app.get("/v1/stream", { config: { rateLimit: false } }, (req, reply) => {
     const ip = req.ip;
     const open = streamsByIp.get(ip) ?? 0;
@@ -204,6 +206,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     streamsByIp.set(ip, open + 1);
     reply.hijack();
     const res = reply.raw;
+    openStreams.add(res);
     const corsHeaders = Object.fromEntries(
       Object.entries(reply.getHeaders()).filter(([k]) => k.startsWith("access-control-") || k === "vary"),
     );
@@ -239,6 +242,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const close = (): void => {
       if (closed) return;
       closed = true;
+      openStreams.delete(res);
       clearInterval(ping);
       unsubscribe();
       const left = (streamsByIp.get(ip) ?? 1) - 1;
@@ -252,6 +256,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.addHook("onReady", async () => {
     tailer.start();
+  });
+  // Server close waits for open connections, and an SSE stream never ends on its own.
+  app.addHook("preClose", async () => {
+    for (const res of openStreams) res.end();
   });
   app.addHook("onClose", async () => {
     tailer.stop();

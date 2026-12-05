@@ -78,6 +78,21 @@ afterEach(async () => {
 });
 
 describe("GET /v1/stream", () => {
+  it("ends open streams when the server closes, so shutdown does not hang", async () => {
+    const c = await start();
+    const { sse } = await connect(c);
+    await sse!.nextOfType("health");
+    const closed = await Promise.race([
+      c.app.close().then(() => "closed"),
+      new Promise((resolve) => setTimeout(() => resolve("hung"), 2_000)),
+    ]);
+    const drain = async (): Promise<void> => {
+      for (;;) await sse!.next();
+    };
+    await expect(drain()).rejects.toThrow("stream ended");
+    expect(closed).toBe("closed");
+  });
+
   it("opens with retry, a health snapshot and the current run", async () => {
     // #given
     const c = await start();

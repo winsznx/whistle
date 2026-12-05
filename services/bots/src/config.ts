@@ -17,6 +17,7 @@ const envSchema = z.object({
   HONEST_ENABLED: flag,
   COURTSIDE_ENABLED: flag,
   MAKER_ENABLED: flag,
+  REFUNDER_ENABLED: flag,
   HONEST_MEAN_INTERVAL_MS: z.coerce.number().int().positive().default(20_000),
   COURTSIDE_DELAY_MS: z.coerce.number().int().nonnegative().default(300),
   COURTSIDE_STAKE: z.coerce.bigint().default(2_000_000n),

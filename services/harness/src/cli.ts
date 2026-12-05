@@ -10,7 +10,9 @@ const USAGE = `Local three-chain test harness (PRD 21.3). Test harness only: nev
 Usage:
   harness up                       start Anvil 1301 (:8545), 5318007 (:8546), 84532 (:8547) and install the stubs
   harness stubs                    install the stubs on already running chains
-  harness deliver [--manifest p]   deliver feed logs to the reactive contract and its callbacks to the relays
+  harness deliver [--manifest p] [--from head|genesis]
+                                   deliver feed logs to the reactive contract and its callbacks to the relays,
+                                   from the current head (default; a restart does not replay history) or block 0
   harness run [--manifest p]       up + deliver
 
 Callback proxies are read from the manifest (default deployments/local.json, written by DeployLocal.s.sol);
@@ -43,7 +45,7 @@ function proxiesFrom(manifest: string): Record<number, Address> {
   }
 }
 
-async function deliverForever(manifest: string): Promise<never> {
+async function deliverForever(manifest: string, from: string): Promise<never> {
   const harness = new DeliveryHarness({
     lasnaRpc: RPC.lasna,
     originRpcs: { [CHAIN.unichainSepolia]: RPC.unichain, [CHAIN.baseSepolia]: RPC.base },
@@ -51,7 +53,8 @@ async function deliverForever(manifest: string): Promise<never> {
     proxies: proxiesFrom(manifest),
     log,
   });
-  log.info("delivering (test harness only)");
+  if (from === "head") await harness.skipHistory();
+  log.info({ from }, "delivering (test harness only)");
   for (;;) {
     try {
       for (const r of await harness.step()) {
@@ -69,7 +72,11 @@ async function deliverForever(manifest: string): Promise<never> {
 
 async function main(argv: string[]): Promise<void> {
   const [command, ...rest] = argv;
-  const { values } = parseArgs({ args: rest, options: { manifest: { type: "string", default: "deployments/local.json" } } });
+  const { values } = parseArgs({
+    args: rest,
+    options: { manifest: { type: "string", default: "deployments/local.json" }, from: { type: "string", default: "head" } },
+  });
+  if (values.from !== "head" && values.from !== "genesis") throw new Error("--from must be head or genesis");
   if (command === "up" || command === "run") {
     const chains = await startAnvils();
     log.info({ unichain: chains.unichain.rpcUrl, lasna: chains.lasna.rpcUrl, base: chains.base.rpcUrl }, "local chains up, stubs installed");
@@ -79,7 +86,7 @@ async function main(argv: string[]): Promise<void> {
     };
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
-    if (command === "run") await deliverForever(values.manifest);
+    if (command === "run") await deliverForever(values.manifest, values.from);
     return;
   }
   if (command === "stubs") {
@@ -88,7 +95,7 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   if (command === "deliver") {
-    await deliverForever(values.manifest);
+    await deliverForever(values.manifest, values.from);
     return;
   }
   console.error(USAGE);

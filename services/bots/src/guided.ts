@@ -230,7 +230,7 @@ export class GuidedActor {
 
   private async claim(guidedId: string, chainId: MarketChainId, ops: MarketOps, betIds: readonly bigint[]): Promise<void> {
     const book = ops.markets.book;
-    if (!book || betIds.length === 0) return;
+    if (!book) return;
     const won: bigint[] = [];
     for (const id of betIds) if ((await ops.betState(book, id)) === BET_STATE.WON) won.push(id);
     if (won.length === 0) {

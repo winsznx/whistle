@@ -29,6 +29,7 @@ import {
   type MirrorView,
   type OfferArgs,
   type PendingTx,
+  type QueueKind,
   type QuoteView,
   type SendMode,
   type TakeArgs,
@@ -39,6 +40,11 @@ import type { OfferView, OutcomeIndex } from "./strategy.js";
 const FEE_TTL_MS = 15_000;
 const RECEIPT_TIMEOUT_MS = 60_000;
 const FAST_GAS = 700_000n;
+/**
+ * `processQueue`, `settleMatched` and `settle` stop their loop once gas left drops under the markets' per-item reserve
+ * (90,000), so an `eth_estimateGas` result is the gas for doing nothing and succeeding. These calls get this floor.
+ */
+const LOOP_GAS = 3_000_000n;
 const ALLOWANCE_FLOOR = 1_000_000_000n;
 const ERROR_ABI: Abi = [...whistleBookAbi, ...whistleExchangeAbi, ...erc20Abi];
 
@@ -126,7 +132,14 @@ export class ChainClient implements MarketOps {
   }
 
   /** Sends calldata to `to`. `checked` estimates gas first and throws `TxRejected` if it would revert. */
-  private async send(account: LocalAccount, to: Address, data: Hex, mode: SendMode, parse: (r: TransactionReceipt) => bigint | null): Promise<PendingTx> {
+  private async send(
+    account: LocalAccount,
+    to: Address,
+    data: Hex,
+    mode: SendMode,
+    parse: (r: TransactionReceipt) => bigint | null,
+    minGas = 0n,
+  ): Promise<PendingTx> {
     let gas = FAST_GAS;
     if (mode === "checked") {
       try {
@@ -135,6 +148,7 @@ export class ChainClient implements MarketOps {
         throw new TxRejected(revertReason(err));
       }
     }
+    if (gas < minGas) gas = minGas;
     const fees = await this.feeParams();
     const wallet = this.wallet(account);
     const hash = await this.lane(account).run(
@@ -266,12 +280,12 @@ export class ChainClient implements MarketOps {
 
   settleMatched(account: LocalAccount, book: Address, matchId: number, maxItems: number): Promise<PendingTx> {
     const data = encodeFunctionData({ abi: whistleBookAbi, functionName: "settleMatched", args: [matchId, maxItems] });
-    return this.send(account, book, data, "checked", () => null);
+    return this.send(account, book, data, "checked", () => null, LOOP_GAS);
   }
 
   settleExchange(account: LocalAccount, exchange: Address, matchId: number, maxItems: number): Promise<PendingTx> {
     const data = encodeFunctionData({ abi: whistleExchangeAbi, functionName: "settle", args: [matchId, maxItems] });
-    return this.send(account, exchange, data, "checked", () => null);
+    return this.send(account, exchange, data, "checked", () => null, LOOP_GAS);
   }
 
   async betState(book: Address, betId: bigint): Promise<number> {
@@ -282,5 +296,21 @@ export class ChainClient implements MarketOps {
   claim(account: LocalAccount, book: Address, betIds: readonly bigint[]): Promise<PendingTx> {
     const data = encodeFunctionData({ abi: whistleBookAbi, functionName: "claim", args: [[...betIds]] });
     return this.send(account, book, data, "checked", () => null);
+  }
+
+  async queueLength(market: Address, kind: QueueKind, matchId: number): Promise<number> {
+    const abi = kind === "book" ? whistleBookAbi : whistleExchangeAbi;
+    return Number(await this.client.readContract({ address: market, abi, functionName: "queueLength", args: [matchId] }));
+  }
+
+  async maxWaitMs(market: Address, kind: QueueKind): Promise<number> {
+    const abi = kind === "book" ? whistleBookAbi : whistleExchangeAbi;
+    return Number(await this.client.readContract({ address: market, abi, functionName: "maxWaitMs" }));
+  }
+
+  processQueue(account: LocalAccount, market: Address, kind: QueueKind, matchId: number, maxItems: number): Promise<PendingTx> {
+    const abi = kind === "book" ? whistleBookAbi : whistleExchangeAbi;
+    const data = encodeFunctionData({ abi, functionName: "processQueue", args: [matchId, maxItems] });
+    return this.send(account, market, data, "checked", () => null, LOOP_GAS);
   }
 }

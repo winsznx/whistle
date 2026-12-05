@@ -11,6 +11,7 @@ import {
   type MirrorView,
   type OfferArgs,
   type PendingTx,
+  type QueueKind,
   type QuoteView,
   type SendMode,
   type TakeArgs,
@@ -49,6 +50,8 @@ export class FakeOps implements MarketOps {
   revert = false;
   reclaimableAmount = 0n;
   betStates = new Map<bigint, number>();
+  queued = new Map<string, number>();
+  maxWait = 15_000;
   private nextId = 1n;
 
   constructor(
@@ -130,6 +133,18 @@ export class FakeOps implements MarketOps {
 
   async claim(account: LocalAccount, book: Address, betIds: readonly bigint[]): Promise<PendingTx> {
     return this.pending({ fn: "claim", from: account.address, to: book, args: betIds });
+  }
+
+  async queueLength(market: Address, _kind: QueueKind, matchId: number): Promise<number> {
+    return this.queued.get(`${market.toLowerCase()}:${matchId}`) ?? 0;
+  }
+
+  async maxWaitMs(): Promise<number> {
+    return this.maxWait;
+  }
+
+  async processQueue(account: LocalAccount, market: Address, kind: QueueKind, matchId: number, maxItems: number): Promise<PendingTx> {
+    return this.pending({ fn: "processQueue", from: account.address, to: market, args: { kind, matchId, maxItems } });
   }
 }
 

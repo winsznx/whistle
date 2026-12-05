@@ -4,6 +4,7 @@ import type { Address, Hex } from "viem";
 import {
   encodeListMatch,
   encodePostPlay,
+  encodeRepostFinalPlay,
   encodeTick,
   FEED_GAS,
   sourceRefHash,
@@ -29,6 +30,33 @@ import {
 export const MAX_TICK_ENTRIES = 8;
 const FINAL_STATUSES = new Set<MatchStatusName>(["FINISHED", "ABANDONED"]);
 const TICKED_STATUSES = new Set<MatchStatusName>(["LIVE", "HALF_TIME", "FINISHED", "ABANDONED"]);
+
+/** Destination relays that must mirror a match's final Play before its bets can settle. */
+export const MIRROR_CHAINS = [84532, 1301] as const;
+
+/**
+ * When a relay has not mirrored FULL_TIME or ABANDONED after `repostAfterMs`, the final Play is re-posted with
+ * `repostFinalPlay`, up to `maxReposts` times spread evenly until `totalMs`.
+ */
+export interface FinalMirrorPolicy {
+  repostAfterMs: number;
+  totalMs: number;
+  maxReposts: number;
+  pollMs: number;
+}
+
+export const DEFAULT_FINAL_MIRROR_POLICY: FinalMirrorPolicy = { repostAfterMs: 30_000, totalMs: 60_000, maxReposts: 3, pollMs: 500 };
+
+export class FinalPlayNotMirroredError extends Error {
+  override name = "FinalPlayNotMirroredError";
+  constructor(
+    readonly matchId: number,
+    readonly chains: number[],
+    readonly totalMs: number,
+  ) {
+    super(`relay on chain ${chains.join(", ")} did not mirror the final Play of match ${matchId} within ${totalMs / 1000} s`);
+  }
+}
 
 export interface LiveMatch {
   matchId: number;
@@ -127,6 +155,11 @@ export class Publisher {
   private readonly matches = new Map<number, LiveMatch>();
   private readonly dropWaiters = new Map<number, Array<() => void>>();
   private readonly reservedIds = new Set<number>();
+  /**
+   * Matches with a Play queued or in flight. The nonce manager builds the next job as soon as a Play is mined, before
+   * `postPlay` has applied the new seq, so a heartbeat built then would carry the old seq and revert `SeqMismatch`.
+   */
+  private readonly playsInFlight = new Map<number, number>();
   private lastTsMs = 0;
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private tickInFlight: Promise<void> | null = null;
@@ -275,28 +308,38 @@ export class Publisher {
     const match = this.matches.get(matchId);
     if (!match) throw new Error(`match ${matchId} is not live in this publisher`);
     const sourceRef = sourceRefHash(play.sourceRef);
-    const outcome = await this.deps.submitter.submit<PlayMeta>({
-      label: `${play.kind} ${matchId}`,
-      lane: "ordered",
-      build: () => {
-        const publisherTsMs = this.nextPublisherTs();
-        const data = encodePostPlay(
-          {
-            matchId,
-            kind: play.kind,
-            team: play.team,
-            homeGoals: play.homeGoals,
-            awayGoals: play.awayGoals,
-            minute: play.minute,
-            open: play.open,
-            sourceRef,
-          },
-          publisherTsMs,
-        );
-        return { request: { to: this.deps.feed, data, gas: FEED_GAS.postPlay }, meta: { publisherTsMs } };
-      },
-    });
-    if (!outcome) throw new Error(`${play.kind} job was skipped`);
+    this.playsInFlight.set(matchId, (this.playsInFlight.get(matchId) ?? 0) + 1);
+    let outcome: TxOutcome<PlayMeta> | null;
+    try {
+      outcome = await this.deps.submitter.submit<PlayMeta>({
+        label: `${play.kind} ${matchId}`,
+        lane: "ordered",
+        build: () => {
+          const publisherTsMs = this.nextPublisherTs();
+          const data = encodePostPlay(
+            {
+              matchId,
+              kind: play.kind,
+              team: play.team,
+              homeGoals: play.homeGoals,
+              awayGoals: play.awayGoals,
+              minute: play.minute,
+              open: play.open,
+              sourceRef,
+            },
+            publisherTsMs,
+          );
+          return { request: { to: this.deps.feed, data, gas: FEED_GAS.postPlay }, meta: { publisherTsMs } };
+        },
+      });
+    } catch (err) {
+      this.leavePlay(matchId);
+      throw err;
+    }
+    if (!outcome) {
+      this.leavePlay(matchId);
+      throw new Error(`${play.kind} job was skipped`);
+    }
 
     match.seq += 1;
     match.status = statusAfter(play.kind, match.status);
@@ -331,8 +374,67 @@ export class Publisher {
       status: match.status,
       publisher_ms: outcome.meta.publisherTsMs,
     });
+    this.leavePlay(matchId);
     this.fillBlockTime(outcome.hash, outcome.blockNumber);
     return outcome;
+  }
+
+  private leavePlay(matchId: number): void {
+    const left = (this.playsInFlight.get(matchId) ?? 1) - 1;
+    if (left > 0) this.playsInFlight.set(matchId, left);
+    else this.playsInFlight.delete(matchId);
+  }
+
+  /**
+   * Waits until every deployed relay mirrors the match as FINISHED or ABANDONED, re-posting the final Play on the feed
+   * when a relay lags (a lost callback would otherwise leave matched bets unsettled for good).
+   */
+  async confirmFinalMirrored(matchId: number, policy: Partial<FinalMirrorPolicy> = {}): Promise<void> {
+    const reader = this.deps.reader;
+    if (!reader) return;
+    const p = { ...DEFAULT_FINAL_MIRROR_POLICY, ...policy };
+    const startMono = this.clock.monoMs();
+    const spacing = p.maxReposts > 0 ? Math.max(0, p.totalMs - p.repostAfterMs) / p.maxReposts : 0;
+    const repostAt = Array.from({ length: p.maxReposts }, (_, i) => p.repostAfterMs + i * spacing).filter((at) => at < p.totalMs);
+    const waiting = new Set<number>(MIRROR_CHAINS);
+    for (;;) {
+      for (const chainId of [...waiting]) {
+        try {
+          const status = await reader.mirrorStatus(chainId, matchId);
+          if (status === null || FINAL_STATUSES.has(status)) waiting.delete(chainId);
+        } catch (err) {
+          this.log.warn({ err: String(err), chainId, matchId }, "mirror read failed");
+        }
+      }
+      if (waiting.size === 0) return;
+      const elapsed = this.clock.monoMs() - startMono;
+      if (elapsed >= p.totalMs) throw new FinalPlayNotMirroredError(matchId, [...waiting], p.totalMs);
+      if (repostAt.length > 0 && elapsed >= repostAt[0]!) {
+        repostAt.shift();
+        const attempt = p.maxReposts - repostAt.length;
+        try {
+          const outcome = await this.repostFinalPlay(matchId);
+          this.log.warn({ matchId, chains: [...waiting], attempt, tx: outcome?.hash }, "final Play not mirrored, reposted");
+        } catch (err) {
+          this.log.error({ err: String(err), matchId, attempt }, "repostFinalPlay failed");
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, p.pollMs));
+    }
+  }
+
+  private repostFinalPlay(matchId: number): Promise<TxOutcome<{ publisherTsMs: number }> | null> {
+    return this.deps.submitter.submit({
+      label: `repostFinalPlay ${matchId}`,
+      lane: "ordered",
+      build: () => {
+        const publisherTsMs = this.nextPublisherTs();
+        return {
+          request: { to: this.deps.feed, data: encodeRepostFinalPlay(matchId, publisherTsMs), gas: FEED_GAS.repostFinalPlay },
+          meta: { publisherTsMs },
+        };
+      },
+    });
   }
 
   /** Keeps a finished match in the heartbeat set until `release` (guided run waiting for relays). */
@@ -385,6 +487,7 @@ export class Publisher {
   private tickable(): LiveMatch[] {
     return [...this.matches.values()]
       .filter((m) => TICKED_STATUSES.has(m.status) && (!FINAL_STATUSES.has(m.status) || m.hold || m.extraTicks > 0))
+      .filter((m) => !this.playsInFlight.has(m.matchId))
       .sort((a, b) => a.lastTickedMs - b.lastTickedMs || a.matchId - b.matchId)
       .slice(0, MAX_TICK_ENTRIES);
   }

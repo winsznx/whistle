@@ -97,7 +97,15 @@ export interface MarketOps {
   /** WhistleBook BetState index (4 WON). */
   betState(book: Address, betId: bigint): Promise<number>;
   claim(account: LocalAccount, book: Address, betIds: readonly bigint[]): Promise<PendingTx>;
+  /** Items still queued on a book or exchange for a match. */
+  queueLength(market: Address, kind: QueueKind, matchId: number): Promise<number>;
+  /** The market's current `maxWaitMs`. */
+  maxWaitMs(market: Address, kind: QueueKind): Promise<number>;
+  /** Permissionless `processQueue`: matches or voids due items, including `TIMEOUT` refunds. */
+  processQueue(account: LocalAccount, market: Address, kind: QueueKind, matchId: number, maxItems: number): Promise<PendingTx>;
 }
+
+export type QueueKind = "book" | "exchange";
 
 export const MATCH_STATUS = { LIVE: 2, HALF_TIME: 3, FINISHED: 4, ABANDONED: 5 } as const;
 export const BET_STATE = { QUEUED: 1, MATCHED: 2, VOIDED: 3, WON: 4, LOST: 5, CLAIMED: 6 } as const;

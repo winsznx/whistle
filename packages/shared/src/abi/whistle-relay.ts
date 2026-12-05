@@ -563,6 +563,25 @@ export const whistleRelayAbi = [
   },
   {
     "type": "function",
+    "name": "playSeqOf",
+    "inputs": [
+      {
+        "name": "matchId",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "registerMarket",
     "inputs": [
       {

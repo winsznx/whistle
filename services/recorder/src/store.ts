@@ -335,6 +335,11 @@ export class RecorderStore {
     return row?.block_ms ?? null;
   }
 
+  /** Destination hops already recorded for a feed transaction (their poller may run ahead of the feed's). */
+  destinationHops(originTx: string): string[] {
+    return this.db.prepare("SELECT hop FROM hops WHERE origin_tx = ? AND hop != 'feed'").pluck().all(originTx) as string[];
+  }
+
   recentFeedHops(sinceMs: number): FeedHopRecord[] {
     return this.db
       .prepare(

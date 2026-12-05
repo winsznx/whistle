@@ -117,6 +117,8 @@ run_forge_script() {
     source "${ENV_FILE}"
     set +a
     export DEPLOYMENTS_FILE="../deployments/local.json"
+    # Local chains reuse the testnet chain ids, so their broadcast records must never land in contracts/broadcast.
+    export FOUNDRY_BROADCAST="${WHISTLE_LOCAL_DIR}/broadcast"
     local assignment
     for assignment in "$@"; do
       export "${assignment?}"

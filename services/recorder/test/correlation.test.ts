@@ -233,6 +233,17 @@ describe("miss detection", () => {
     expect(late.detail).toContain("45.0 s after the feed block");
   });
 
+  it("does not report a hop that was recorded before the feed transaction itself", async () => {
+    const r = rig();
+    const origin = txHash("play-early");
+    await r.recorder.handleLogs(CHAIN.lasna, [forwarded(origin, CHAIN.baseSepolia, ON_PLAY, 50, 1_001_000, 0)], 1_001_100);
+    await r.recorder.handleLogs(CHAIN.baseSepolia, [playMirrored(RELAY_BASE, origin, 900, 1_002_000, true)], 1_002_050);
+    await r.recorder.handleLogs(CHAIN.unichainSepolia, [playLog(origin, 100, 1_000_000, 3), playMirrored(RELAY_UNI, origin, 100, 1_000_000, false)], 1_003_000);
+
+    for (const hop of ["reactive", "relay_base", "relay_unichain"] as const) r.scanned.set(hop, 1_040_000);
+    expect([r.misses.check(1_040_000), r.misses.size, r.db.prepare("SELECT COUNT(*) FROM misses").pluck().get()]).toEqual([0, 0, 0]);
+  });
+
   it("records CallbackFailure from the proxy with the decoded origin and does not double count it as missing", async () => {
     const r = rig();
     const origin = txHash("tick-fail");

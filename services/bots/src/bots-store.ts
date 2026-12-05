@@ -16,6 +16,14 @@ export interface DbOffer {
   size: number;
 }
 
+export interface QueuedHead {
+  chain_id: number;
+  market: string;
+  kind: "book" | "exchange_take";
+  match_id: number;
+  due_ms: number;
+}
+
 const LIVE_WINDOW_MS = 15 * 60_000;
 const FINAL_SNIPE_RESULTS = ["VOIDED", "LOST", "CLAIMED", "WON", "REJECTED", "REVERTED"];
 
@@ -55,6 +63,16 @@ export class BotsStore {
         "SELECT offer_id, maker, outcome, side, odds, size FROM offers WHERE chain_id = ? AND lower(maker) = lower(?) AND match_id = ? AND state = 'LIVE'",
       )
       .all(chainId, maker, matchId) as DbOffer[];
+  }
+
+  /** Per market and match, the earliest bet-delay end among bets the recorder still sees QUEUED. */
+  queuedHeads(): QueuedHead[] {
+    return this.db
+      .prepare(
+        `SELECT chain_id, market, kind, match_id, MIN(due_ms) AS due_ms FROM bets
+         WHERE state = 'QUEUED' AND due_ms IS NOT NULL GROUP BY chain_id, market, kind, match_id`,
+      )
+      .all() as QueuedHead[];
   }
 
   insertSnipe(snipe: NewSnipe): number {

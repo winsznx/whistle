@@ -39,6 +39,7 @@ export interface TickEntry {
 export const FEED_GAS = {
   listMatch: 400_000n,
   postPlay: 200_000n,
+  repostFinalPlay: 150_000n,
   tickBase: 90_000n,
   tickPerEntry: 30_000n,
 } as const;
@@ -79,6 +80,10 @@ export function encodePostPlay(args: PostPlayArgs, publisherTsMs: number): Hex {
       args.sourceRef,
     ],
   });
+}
+
+export function encodeRepostFinalPlay(matchId: number, publisherTsMs: number): Hex {
+  return encodeFunctionData({ abi: whistleFeedAbi, functionName: "repostFinalPlay", args: [matchId, BigInt(publisherTsMs)] });
 }
 
 export function encodeTick(entries: readonly TickEntry[], publisherTsMs: number): Hex {

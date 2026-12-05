@@ -5,6 +5,7 @@ import { Courtside } from "../src/courtside.js";
 import { GuidedActor } from "../src/guided.js";
 import { HonestBettor } from "../src/honest.js";
 import { Maker } from "../src/maker.js";
+import { Refunder } from "../src/refunder.js";
 import { PERSISTENCE, SIDE } from "../src/strategy.js";
 import { BASE, UNI, accounts, fakeChains, liveDb, seqRand, silentLog } from "./fake-ops.js";
 
@@ -291,5 +292,42 @@ describe("guided run actions", () => {
         { step: "claimed", chain_id: 1301 },
       ],
     });
+  });
+});
+
+describe("refunder", () => {
+  function withQueuedBet(dueMs: number, state = "QUEUED") {
+    const db = liveDb(NOW);
+    db.prepare(
+      `INSERT INTO bets (chain_id, market, bet_id, kind, is_control, bettor, match_id, outcome, stake, odds, seq, queued_ms, due_ms, state)
+       VALUES (84532, lower(?), 1, 'book', 0, '0xabc', 7, 0, 1000000, 20000, 2, ?, ?, ?)`,
+    ).run(BASE.book, dueMs - 3_500, dueMs, state);
+    return db;
+  }
+
+  it("calls processQueue on a book whose oldest queued bet is past its maximum wait", async () => {
+    const { ops, base } = fakeChains();
+    base.queued.set(`${BASE.book!.toLowerCase()}:7`, 1);
+    const refunder = new Refunder({ ops, account: accounts.honest, store: new BotsStore(withQueuedBet(NOW - 16_500)), log: silentLog, now: () => NOW });
+
+    const sent = await refunder.sweep();
+
+    expect([sent, base.sent]).toEqual([1, [{ fn: "processQueue", from: accounts.honest.address, to: BASE.book, args: { kind: "book", matchId: 7, maxItems: 25 } }]]);
+  });
+
+  it("leaves bets alone until the maximum wait and the grace period have passed", async () => {
+    const { ops, base } = fakeChains();
+    base.queued.set(`${BASE.book!.toLowerCase()}:7`, 1);
+    const refunder = new Refunder({ ops, account: accounts.honest, store: new BotsStore(withQueuedBet(NOW - 15_500)), log: silentLog, now: () => NOW });
+    expect([await refunder.sweep(), base.sent.length]).toEqual([0, 0]);
+  });
+
+  it("skips queues already emptied on-chain and bets no longer queued", async () => {
+    const { ops, base } = fakeChains();
+    const emptied = new Refunder({ ops, account: accounts.honest, store: new BotsStore(withQueuedBet(NOW - 60_000)), log: silentLog, now: () => NOW });
+    const emptiedSent = await emptied.sweep();
+    base.queued.set(`${BASE.book!.toLowerCase()}:7`, 1);
+    const voided = new Refunder({ ops, account: accounts.honest, store: new BotsStore(withQueuedBet(NOW - 60_000, "VOIDED")), log: silentLog, now: () => NOW });
+    expect([emptiedSent, await voided.sweep(), base.sent.length]).toEqual([0, 0, 0]);
   });
 });

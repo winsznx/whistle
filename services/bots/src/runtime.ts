@@ -10,6 +10,7 @@ import { Courtside } from "./courtside.js";
 import { GuidedActor } from "./guided.js";
 import { HonestBettor } from "./honest.js";
 import { Maker } from "./maker.js";
+import { Refunder } from "./refunder.js";
 import type { ChainMarkets, MarketOps } from "./market-ops.js";
 import { TruthClient } from "./truth-client.js";
 
@@ -51,6 +52,7 @@ export class BotsRuntime {
   private honest: HonestBettor | null = null;
   private maker: Maker | null = null;
   private courtside: Courtside | null = null;
+  private refunder: Refunder | null = null;
   private guided: GuidedActor | null = null;
   private truth: TruthClient | null = null;
   readonly store: BotsStore;
@@ -107,6 +109,10 @@ export class BotsRuntime {
       refresh();
       this.timers.push(setInterval(refresh, BALANCE_REFRESH_MS));
     }
+    if (config.REFUNDER_ENABLED) {
+      this.refunder = new Refunder({ ops, account: accounts.honest, store: this.store, log });
+      this.refunder.start();
+    }
     const demoKey = config.DEMO_PRIVATE_KEY.trim();
     if (!this.opts.runId && isHex(demoKey) && demoKey.length === 66) {
       const demo = privateKeyToAccount(demoKey);
@@ -155,6 +161,7 @@ export class BotsRuntime {
   stop(): void {
     this.honest?.stop();
     this.maker?.stop();
+    this.refunder?.stop();
     this.truth?.stop();
     for (const t of this.timers) clearInterval(t);
     this.timers.length = 0;

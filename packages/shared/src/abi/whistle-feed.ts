@@ -111,6 +111,35 @@ export const whistleFeedAbi = [
   },
   {
     "type": "function",
+    "name": "finalPlay",
+    "inputs": [
+      {
+        "name": "matchId",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "kind",
+        "type": "uint8",
+        "internalType": "enum PlayKind"
+      },
+      {
+        "name": "team",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "sourceRef",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "lastPublisherTsMs",
     "inputs": [],
     "outputs": [
@@ -414,6 +443,24 @@ export const whistleFeedAbi = [
   },
   {
     "type": "function",
+    "name": "repostFinalPlay",
+    "inputs": [
+      {
+        "name": "matchId",
+        "type": "uint32",
+        "internalType": "uint32"
+      },
+      {
+        "name": "publisherTsMs",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "setMaxDriftMs",
     "inputs": [
       {
@@ -680,6 +727,31 @@ export const whistleFeedAbi = [
   },
   {
     "type": "event",
+    "name": "PlayReposted",
+    "inputs": [
+      {
+        "name": "matchId",
+        "type": "uint32",
+        "indexed": true,
+        "internalType": "uint32"
+      },
+      {
+        "name": "seq",
+        "type": "uint32",
+        "indexed": true,
+        "internalType": "uint32"
+      },
+      {
+        "name": "publisherTsMs",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "PublisherSet",
     "inputs": [
       {
@@ -866,6 +938,17 @@ export const whistleFeedAbi = [
         "name": "value",
         "type": "uint64",
         "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "NotFinal",
+    "inputs": [
+      {
+        "name": "matchId",
+        "type": "uint32",
+        "internalType": "uint32"
       }
     ]
   },

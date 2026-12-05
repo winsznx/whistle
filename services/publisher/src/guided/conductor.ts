@@ -15,9 +15,10 @@ import type { Hex } from "viem";
 import type { ChainReader } from "../chain/feed.js";
 import { systemClock, type Clock } from "../clock.js";
 import { silentLogger, type Logger } from "../log.js";
+import { fairOdds, inPlayProbabilities, preMatchModel } from "../odds/model.js";
 import { RealTimeScheduler, type ScheduledAction } from "../replay/real-time.js";
 import type { ReplayMatch, ReplaySet } from "../replay/replay-set.js";
-import type { Publisher } from "../engine/publisher.js";
+import { FinalPlayNotMirroredError, MIRROR_CHAINS, type Publisher } from "../engine/publisher.js";
 import type { RunParams, TruthSink } from "../engine/replay-runner.js";
 
 export const GUIDED_MATCH_ID_RANGE = [900_000, 1_000_000] as const;
@@ -30,7 +31,11 @@ export interface GuidedTimings {
   feedLagMs: number;
   reopenDelayMs: number;
   mirrorPollMs: number;
+  /** Includes the final-Play reposts: the first after `finalRepostAfterMs`, the rest spread until this deadline. */
   mirrorTimeoutMs: number;
+  finalRepostAfterMs: number;
+  /** How long `done` waits for the bots service to settle the books and claim on every chain. */
+  botsTimeoutMs: number;
 }
 
 export const DEFAULT_GUIDED_TIMINGS: GuidedTimings = {
@@ -41,9 +46,10 @@ export const DEFAULT_GUIDED_TIMINGS: GuidedTimings = {
   reopenDelayMs: 4_000,
   mirrorPollMs: 500,
   mirrorTimeoutMs: 60_000,
+  finalRepostAfterMs: 30_000,
+  botsTimeoutMs: 45_000,
 };
 
-const MIRROR_CHAINS = [CHAIN.baseSepolia, CHAIN.unichainSepolia] as const;
 
 export interface GuidedDeps {
   publisher: Publisher;
@@ -61,6 +67,32 @@ function winnerOf(match: ReplayMatch): OutcomeName {
   if (match.homeGoals > match.awayGoals) return "HOME";
   if (match.homeGoals < match.awayGoals) return "AWAY";
   return "DRAW";
+}
+
+/**
+ * The courtside bot snipes the guided goal with 2 USDC on every book, and each book caps per-outcome liability at
+ * 50 USDC. Above these odds the snipe reverts on the books instead of showing what the bet delay prevents.
+ */
+export const GUIDED_MAX_SCORER_ODDS = 20;
+
+/**
+ * A replay-set match can host the guided run when its last goal leaves the scorer winning (so the guided bet and the
+ * courtside snipe back the same, eventual winner) and the scorer's fair odds just before the goal fit the books.
+ */
+export function isGuidedEligible(match: ReplayMatch): boolean {
+  const goal = match.lastGoal;
+  const scorer: OutcomeName = goal.team === 1 ? "HOME" : "AWAY";
+  if (winnerOf(match) !== scorer) return false;
+  const before = inPlayProbabilities(preMatchModel(match.closingOdds).rates, {
+    status: "LIVE",
+    minute: goal.minute,
+    homeGoals: goal.homeGoalsBefore,
+    awayGoals: goal.awayGoalsBefore,
+    redCardsHome: 0,
+    redCardsAway: 0,
+    secondHalf: goal.period >= 2,
+  });
+  return fairOdds(before)[goal.team === 1 ? 0 : 2] <= GUIDED_MAX_SCORER_ODDS;
 }
 
 export class GuidedRunError extends Error {
@@ -127,7 +159,9 @@ export class GuidedConductor {
     }
     const { db, publisher, replaySet } = this.deps;
     const count = (db.prepare("SELECT COUNT(*) AS n FROM guided_runs").get() as { n: number }).n;
-    const match = replaySet.matches[count % replaySet.matches.length]!;
+    const eligible = replaySet.matches.filter(isGuidedEligible);
+    const pool = eligible.length > 0 ? eligible : replaySet.matches;
+    const match = pool[count % pool.length]!;
     const id = `guided-${randomUUID()}`;
     const runId = `run-${randomUUID()}`;
     const matchId = publisher.allocateMatchId(...GUIDED_MATCH_ID_RANGE);
@@ -352,10 +386,11 @@ export class GuidedConductor {
     try {
       await Promise.race([scheduler.run(anchorMono, actions).then(() => Promise.all(pending)), failed]);
       if (failure) throw new GuidedRunError(failure);
-      await Promise.race([this.waitForMirrors(matchId), failed]);
+      await Promise.race([this.waitForFinalMirror(matchId), failed]);
       truth.broadcast({ type: "guided_full_time", guidedId: id, matchId });
       publisher.release(matchId);
       await Promise.race([publisher.whenDropped(matchId), failed]);
+      await this.waitForClaims(id);
       this.step(id, "done");
       const endedMs = this.clock.nowMs();
       updateGuidedRun(this.deps.db, id, { status: "done", ended_ms: endedMs });
@@ -396,24 +431,29 @@ export class GuidedConductor {
     }
   }
 
-  /** Waits until every deployed relay mirrors FINISHED for the match, so bots can settle. */
-  private async waitForMirrors(matchId: number): Promise<void> {
-    const reader = this.deps.reader;
-    if (!reader) return;
-    const deadline = this.clock.monoMs() + this.timings.mirrorTimeoutMs;
-    const waiting = new Set<number>(MIRROR_CHAINS);
-    while (waiting.size > 0) {
-      for (const chainId of [...waiting]) {
-        try {
-          const status = await reader.mirrorStatus(chainId, matchId);
-          if (status === null || status === "FINISHED") waiting.delete(chainId);
-        } catch (err) {
-          this.log.warn({ err: String(err), chainId }, "mirror read failed");
-        }
-      }
-      if (waiting.size === 0) return;
+  /** Waits until every relay mirrors FULL_TIME (re-posting it if a relay lags), so bots can settle. */
+  private async waitForFinalMirror(matchId: number): Promise<void> {
+    const t = this.timings;
+    try {
+      await this.deps.publisher.confirmFinalMirrored(matchId, { totalMs: t.mirrorTimeoutMs, repostAfterMs: t.finalRepostAfterMs, pollMs: t.mirrorPollMs });
+    } catch (err) {
+      if (!(err instanceof FinalPlayNotMirroredError)) throw err;
+      throw new GuidedRunError(`relay on chain ${err.chains.join(", ")} did not mirror FULL_TIME within ${t.mirrorTimeoutMs / 1000} s`);
+    }
+  }
+
+  /**
+   * The bots service settles the books and claims for the guided wallet after `guided_full_time`, writing a `claimed`
+   * step per chain. `done` follows those steps; bots are a separate process, so their absence only delays it.
+   */
+  private async waitForClaims(id: string): Promise<void> {
+    const deadline = this.clock.monoMs() + this.timings.botsTimeoutMs;
+    const claimedChains = (): Set<number> =>
+      new Set(getGuidedSteps(this.deps.db, id).flatMap((s) => (s.step === "claimed" && s.chain_id !== null ? [s.chain_id] : [])));
+    while (!MIRROR_CHAINS.every((c) => claimedChains().has(c))) {
       if (this.clock.monoMs() >= deadline) {
-        throw new GuidedRunError(`relay on chain ${[...waiting].join(", ")} did not mirror FULL_TIME within ${this.timings.mirrorTimeoutMs / 1000} s`);
+        this.log.warn({ guidedId: id }, "bots did not claim on every chain in time; marking the guided run done");
+        return;
       }
       await new Promise((resolve) => setTimeout(resolve, this.timings.mirrorPollMs));
     }

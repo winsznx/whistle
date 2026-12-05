@@ -1,6 +1,9 @@
+import { whistleFeedAbi } from "@whistle/shared/abi";
 import { openDb } from "@whistle/shared/db";
+import { decodeFunctionData, type Hex } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_TICK_ENTRIES, Publisher } from "../src/engine/publisher.js";
+import { NonceManager, type ChainIo, type Receipt, type SignedSend } from "../src/chain/nonce-manager.js";
+import { FinalPlayNotMirroredError, MAX_TICK_ENTRIES, Publisher } from "../src/engine/publisher.js";
 import { FakeSubmitter } from "./support/fake-submitter.js";
 import { FakeReader, FEED } from "./support/fakes.js";
 
@@ -56,5 +59,79 @@ describe("publisher heartbeats", () => {
     expect(entry).toMatchObject({ seq: 3, open: false });
     const stamps = submitter.calls.map((c) => Number(c.functionName === "tick" ? c.args[0] : c.args[7]));
     for (let i = 1; i < stamps.length; i += 1) expect(stamps[i]).toBeGreaterThan(stamps[i - 1]!);
+  });
+
+  it("never builds a heartbeat with the seq a Play is about to replace", async () => {
+    const sent: SignedSend[] = [];
+    const sentAt: number[] = [];
+    const io: ChainIo = {
+      address: "0x00000000000000000000000000000000000000aa",
+      getPendingNonce: async () => 0,
+      getFees: async () => ({ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n }),
+      sendSigned: async (tx) => {
+        sent.push(tx);
+        sentAt.push(Date.now());
+        return `0x${sent.length.toString(16).padStart(64, "0")}` as Hex;
+      },
+      getReceipt: async (hash): Promise<Receipt | null> =>
+        Date.now() - (sentAt[Number(hash) - 1] ?? 0) >= 1_500 ? { status: "success", blockNumber: BigInt(Number(hash)) } : null,
+    };
+    const publisher = new Publisher({ submitter: new NonceManager(io), feed: FEED, db: openDb(":memory:"), reader: new FakeReader(), tickIntervalMs: 1000 });
+    adoptLive(publisher, 1);
+    adoptLive(publisher, 2);
+    publisher.startTicking();
+    const goal = publisher.postPlay(1, {
+      kind: "GOAL", team: 1, homeGoals: 1, awayGoals: 0, minute: 12, open: false, sourceRef: "s:1", trueMs: 0, intendedPostMs: 0,
+    });
+    await vi.advanceTimersByTimeAsync(2_000);
+    await goal;
+    await vi.advanceTimersByTimeAsync(4_000);
+
+    const calls = sent.map((tx) => decodeFunctionData({ abi: whistleFeedAbi, data: tx.data }));
+    const goalAt = calls.findIndex((c) => c.functionName === "postPlay");
+    const match1Seqs = calls.flatMap((c, i) =>
+      c.functionName === "tick" ? (c.args[1] as ReadonlyArray<{ matchId: number; seq: number }>).filter((e) => e.matchId === 1).map((e) => [i > goalAt, e.seq]) : [],
+    );
+    expect(goalAt).toBeGreaterThanOrEqual(0);
+    expect(match1Seqs.filter(([afterGoal]) => afterGoal).every(([, seq]) => seq === 3)).toBe(true);
+    expect(match1Seqs.some(([afterGoal]) => afterGoal)).toBe(true);
+  });
+
+});
+
+describe("final Play recovery", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("reposts the final Play after 30 s when a relay has not mirrored it, and stops once it has", async () => {
+    const submitter = new FakeSubmitter(100);
+    const reader = new FakeReader();
+    reader.mirror = (chainId) => (chainId === 84532 && submitter.named("repostFinalPlay").length === 0 ? "LIVE" : "FINISHED");
+    const publisher = new Publisher({ submitter, feed: FEED, db: openDb(":memory:"), reader, tickIntervalMs: 1000 });
+    const confirmed = publisher.confirmFinalMirrored(7);
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(submitter.named("repostFinalPlay")).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await confirmed;
+    const reposts = submitter.named("repostFinalPlay");
+    expect(reposts).toHaveLength(1);
+    expect(reposts[0]!.args[0]).toBe(7);
+  });
+
+  it("reposts at most three times within 60 s, then reports the lagging relay", async () => {
+    const submitter = new FakeSubmitter(100);
+    const reader = new FakeReader();
+    reader.mirror = (chainId) => (chainId === 1301 ? "LIVE" : "FINISHED");
+    const publisher = new Publisher({ submitter, feed: FEED, db: openDb(":memory:"), reader, tickIntervalMs: 1000 });
+    const confirmed = publisher.confirmFinalMirrored(7).catch((err: unknown) => err);
+    await vi.advanceTimersByTimeAsync(61_000);
+    const err = await confirmed;
+    expect(err).toBeInstanceOf(FinalPlayNotMirroredError);
+    expect((err as FinalPlayNotMirroredError).chains).toEqual([1301]);
+    expect(submitter.named("repostFinalPlay").map((c) => c.atMs - submitter.calls[0]!.atMs)).toEqual([0, 10_000, 20_000].map((d) => expect.closeTo(d, -3)));
   });
 });

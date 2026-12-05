@@ -3,7 +3,7 @@ import { playKindName } from "@whistle/shared";
 import { getGuidedSteps, openDb, type Db } from "@whistle/shared/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Publisher } from "../src/engine/publisher.js";
-import { GuidedConductor } from "../src/guided/conductor.js";
+import { GuidedConductor, isGuidedEligible } from "../src/guided/conductor.js";
 import { replaySetSchema, type ReplaySet } from "../src/replay/replay-set.js";
 import { FakeSubmitter } from "./support/fake-submitter.js";
 import { FakeReader, FEED, RecordingTruth } from "./support/fakes.js";
@@ -18,7 +18,7 @@ function setup(latencyMs = 200) {
   const truth = new RecordingTruth();
   const publisher = new Publisher({ submitter, feed: FEED, db, reader, tickIntervalMs: 1000 });
   publisher.startTicking();
-  const conductor = new GuidedConductor({ publisher, truth, db, reader, replaySet, params: PARAMS, timings: { mirrorTimeoutMs: 10_000 } });
+  const conductor = new GuidedConductor({ publisher, truth, db, reader, replaySet, params: PARAMS, timings: { mirrorTimeoutMs: 10_000, botsTimeoutMs: 10_000 } });
   return { db, submitter, reader, truth, publisher, conductor };
 }
 
@@ -38,7 +38,7 @@ describe("guided run conductor", () => {
 
   it("plays list, kick-off, real goal, bet start and full time on the BUILD_SPEC schedule", async () => {
     const { db, submitter, truth, conductor, publisher } = setup();
-    const match = replaySet.matches[0]!;
+    const match = replaySet.matches.find(isGuidedEligible)!;
     const goal = match.lastGoal;
     const run = conductor.start();
     expect(run.status).toBe("running");
@@ -88,6 +88,25 @@ describe("guided run conductor", () => {
     expect(conductor.current).toBeNull();
   });
 
+  it("writes done only after the bots claimed on both chains", async () => {
+    const { db, conductor } = setup();
+    const run = conductor.start();
+    await vi.advanceTimersByTimeAsync(55_000);
+    const fullTime = getGuidedSteps(db, run.id).find((s) => s.step === "full_time");
+    expect(fullTime).toBeDefined();
+    expect(conductor.view(run.id)?.status).toBe("running");
+
+    for (const chainId of [84532, 1301]) {
+      db.prepare("INSERT INTO guided_steps (guided_id, at_ms, step, chain_id, tx, detail) VALUES (?, ?, 'claimed', ?, NULL, 'claimed')").run(run.id, Date.now(), chainId);
+    }
+    await vi.advanceTimersByTimeAsync(1_000);
+    await conductor.settled();
+
+    const steps = getGuidedSteps(db, run.id).map((s) => s.step);
+    expect(steps.slice(-3)).toEqual(["claimed", "claimed", "done"]);
+    expect(conductor.view(run.id)?.status).toBe("done");
+  });
+
   it("marks the run failed with the reason, abandons the match and frees the lock when a transaction reverts", async () => {
     const { db, submitter, conductor } = setup();
     submitter.failWhen = (fn, args) => fn === "postPlay" && playKindName(Number(args[1])) !== "KICK_OFF" && playKindName(Number(args[1])) !== "ABANDONED";
@@ -115,6 +134,21 @@ describe("guided run conductor", () => {
     expect(submitter.named("postPlay")).toHaveLength(0);
   });
 
+  it("reposts FULL_TIME when a relay lags, inside the 60 s mirror wait", async () => {
+    const db: Db = openDb(":memory:");
+    const submitter = new FakeSubmitter(200);
+    const reader = new FakeReader();
+    reader.mirror = (chainId) => (chainId === 1301 && submitter.named("repostFinalPlay").length === 0 ? "LIVE" : "FINISHED");
+    const publisher = new Publisher({ submitter, feed: FEED, db, reader, tickIntervalMs: 1000 });
+    publisher.startTicking();
+    const conductor = new GuidedConductor({ publisher, truth: new RecordingTruth(), db, reader, replaySet, params: PARAMS, timings: { botsTimeoutMs: 0 } });
+    const run = conductor.start();
+    await vi.advanceTimersByTimeAsync(90_000);
+    await conductor.settled();
+    expect(submitter.named("repostFinalPlay")).toHaveLength(1);
+    expect(conductor.view(run.id)?.status).toBe("done");
+  });
+
   it("fails when a relay never mirrors FULL_TIME", async () => {
     const { reader, conductor } = setup();
     reader.mirror = () => "LIVE";
@@ -124,6 +158,14 @@ describe("guided run conductor", () => {
     const view = conductor.view(run.id)!;
     expect(view.status).toBe("failed");
     expect(view.detail).toMatch(/did not mirror FULL_TIME/);
+  });
+
+  it("hosts guided runs only on last goals that leave the scorer winning at odds the books can take", () => {
+    const byId = (id: number) => replaySet.matches.find((m) => m.statsbombId === id)!;
+    expect(isGuidedEligible(byId(3754131))).toBe(false);
+    expect(isGuidedEligible(byId(3754348))).toBe(false);
+    expect(isGuidedEligible(byId(3754071))).toBe(true);
+    expect(replaySet.matches.filter(isGuidedEligible).length).toBeGreaterThan(0);
   });
 
   it("marks runs left running by a previous process as failed", () => {
