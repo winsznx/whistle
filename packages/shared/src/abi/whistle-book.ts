@@ -401,6 +401,19 @@ export const whistleBookAbi = [
   },
   {
     "type": "function",
+    "name": "maxQueuedPerAccount",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "maxStake",
     "inputs": [],
     "outputs": [
@@ -548,6 +561,19 @@ export const whistleBookAbi = [
   },
   {
     "type": "function",
+    "name": "pendingCollect",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint128",
+        "internalType": "uint128"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "pendingOwner",
     "inputs": [],
     "outputs": [
@@ -555,6 +581,37 @@ export const whistleBookAbi = [
         "name": "",
         "type": "address",
         "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "pendingPayout",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint128",
+        "internalType": "uint128"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "pendingSettlement",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "toCollect",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "toPay",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -697,6 +754,30 @@ export const whistleBookAbi = [
   },
   {
     "type": "function",
+    "name": "queuedBy",
+    "inputs": [
+      {
+        "name": "matchId",
+        "type": "uint32",
+        "internalType": "uint32"
+      },
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "quote",
     "inputs": [
       {
@@ -791,6 +872,19 @@ export const whistleBookAbi = [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "setMaxQueuedPerAccount",
+    "inputs": [
+      {
+        "name": "v",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -1168,6 +1262,19 @@ export const whistleBookAbi = [
   },
   {
     "type": "event",
+    "name": "MaxQueuedPerAccountSet",
+    "inputs": [
+      {
+        "name": "maxQueuedPerAccount",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "OwedWithdrawn",
     "inputs": [
       {
@@ -1535,6 +1642,17 @@ export const whistleBookAbi = [
     "type": "error",
     "name": "StakeOutOfRange",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "TooManyQueued",
+    "inputs": [
+      {
+        "name": "matchId",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ]
   },
   {
     "type": "error",

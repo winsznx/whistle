@@ -375,6 +375,19 @@ export const whistleExchangeAbi = [
   },
   {
     "type": "function",
+    "name": "maxQueuedPerAccount",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "maxWaitMs",
     "inputs": [],
     "outputs": [
@@ -739,6 +752,30 @@ export const whistleExchangeAbi = [
   },
   {
     "type": "function",
+    "name": "queuedBy",
+    "inputs": [
+      {
+        "name": "matchId",
+        "type": "uint32",
+        "internalType": "uint32"
+      },
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "reclaim",
     "inputs": [],
     "outputs": [],
@@ -820,6 +857,19 @@ export const whistleExchangeAbi = [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "setMaxQueuedPerAccount",
+    "inputs": [
+      {
+        "name": "v",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -1162,6 +1212,19 @@ export const whistleExchangeAbi = [
         "type": "uint8",
         "indexed": false,
         "internalType": "uint8"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "MaxQueuedPerAccountSet",
+    "inputs": [
+      {
+        "name": "maxQueuedPerAccount",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
       }
     ],
     "anonymous": false
@@ -1754,6 +1817,17 @@ export const whistleExchangeAbi = [
         "name": "available",
         "type": "uint128",
         "internalType": "uint128"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "TooManyQueued",
+    "inputs": [
+      {
+        "name": "matchId",
+        "type": "uint32",
+        "internalType": "uint32"
       }
     ]
   },

@@ -928,6 +928,43 @@ export const whistleRelayAbi = [
     "anonymous": false
   },
   {
+    "type": "event",
+    "name": "TickOutOfOrder",
+    "inputs": [
+      {
+        "name": "matchId",
+        "type": "uint32",
+        "indexed": true,
+        "internalType": "uint32"
+      },
+      {
+        "name": "seq",
+        "type": "uint32",
+        "indexed": false,
+        "internalType": "uint32"
+      },
+      {
+        "name": "lastTickPublisherMs",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "gotPublisherMs",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "originTxHash",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
     "type": "error",
     "name": "CallbackNotAuthorized",
     "inputs": [
