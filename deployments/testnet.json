@@ -1,0 +1,40 @@
+{
+  "network": "testnet",
+  "commit": "",
+  "deployedAt": "",
+  "chains": {
+    "1301": {
+      "name": "Unichain Sepolia",
+      "usdc": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
+      "callbackProxy": "0x775c9B990ADe401060B78D0e98684eEf8d2466C1",
+      "feed": "",
+      "clock": "",
+      "relay": "",
+      "vault": "",
+      "book": "",
+      "exchange": "",
+      "controlVault": "",
+      "controlBook": "",
+      "deployBlock": 0
+    },
+    "84532": {
+      "name": "Base Sepolia",
+      "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "callbackProxy": "0x476F44b11F5C942c58f4c8E3d0300E5710743585",
+      "clock": "",
+      "relay": "",
+      "vault": "",
+      "book": "",
+      "exchange": "",
+      "controlVault": "",
+      "controlBook": "",
+      "deployBlock": 0
+    },
+    "5318007": {
+      "name": "Reactive Lasna",
+      "system": "0x8888888888888888888888888888888888888888",
+      "reactive": "",
+      "deployBlock": 0
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "whistle",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.18.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "dev": "pnpm --filter @whistle/web dev",
+    "data:fetch": "pnpm --filter @whistle/publisher data:fetch",
+    "publisher": "pnpm --filter @whistle/publisher cli",
+    "bots": "pnpm --filter @whistle/bots cli",
+    "evidence": "pnpm --filter @whistle/evidence cli",
+    "ops": "pnpm --filter @whistle/publisher ops",
+    "abi": "pnpm --filter @whistle/shared abi",
+    "local:up": "bash scripts/local-up.sh"
+  }
+}

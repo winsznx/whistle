@@ -1,0 +1,36 @@
+# planning (never public)
+/internal/
+PRD*.md
+*_PRD*.md
+PLAN*.md
+RESEARCH_NOTES.md
+SPONSOR_BEHAVIOUR.md
+/planning/
+/notes/
+# secrets
+.env
+.env.*
+!.env.example
+*.keystore
+# data and runtime
+data/raw/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+# media (video goes to YouTube)
+*.mp4
+*.mov
+*.webm
+*.mkv
+# build
+node_modules/
+.next/
+out/
+cache/
+contracts/broadcast/*/31337/
+coverage/
+lcov.info
+dist/
+.vercel
+.DS_Store
+*.tsbuildinfo
