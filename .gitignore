@@ -37,3 +37,4 @@ dist/
 deployments/local.json
 backups/
 services/publisher/test/fixtures/statsbomb/events-*.json
+deployments/fork.json

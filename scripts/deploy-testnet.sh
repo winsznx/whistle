@@ -12,13 +12,14 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${repo_root}"
-[[ -f .env ]] || { echo "deploy-testnet: missing .env" >&2; exit 1; }
+[[ -f "${WHISTLE_ENV_FILE:-.env}" ]] || { echo "deploy-testnet: missing .env" >&2; exit 1; }
 set -a
-# shellcheck disable=SC1091
-. ./.env
+# shellcheck disable=SC1090
+. "${WHISTLE_ENV_FILE:-./.env}"
 set +a
 
-readonly MANIFEST="deployments/testnet.json"
+readonly MANIFEST="${WHISTLE_MANIFEST:-deployments/testnet.json}"
+export DEPLOYMENTS_FILE="../${MANIFEST}"
 readonly LASNA_FAUCET_BASE="0x2afaFD298b23b62760711756088F75B7409f5967"
 readonly BASE_USDC="0x036CbD53842c5426634e7929541eC2318f3dCF7e"
 readonly UNI_USDC="0x31d0220469e10c4E71834a79b1f276d740d3768F"
