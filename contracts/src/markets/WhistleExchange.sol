@@ -172,9 +172,7 @@ contract WhistleExchange is WhistleMarketBase {
         whenNotPaused
         returns (uint256 offerId)
     {
-        if (_isFinal(matchId)) revert MarketClosed(matchId);
-        IWhistleRelay.Mirror memory m = RELAY.mirror(matchId);
-        if (m.seq == 0 || !m.open) revert MarketClosed(matchId);
+        IWhistleRelay.Mirror memory m = _requireOpen(matchId);
         if (odds <= OddsMath.ONE || odds > MAX_ODDS) revert OddsOutOfRange(odds);
         if (size == 0 || size < minSize) revert SizeOutOfRange();
 
@@ -238,11 +236,10 @@ contract WhistleExchange is WhistleMarketBase {
         uint32 matchId = o.matchId;
         if (o.state != OfferState.LIVE || _lapsedBySeq(o, _mirrorSeq(matchId))) revert OfferNotLive(offerId);
         if (expectedOdds != o.odds) revert OddsChanged(o.odds, expectedOdds);
-        if (_isFinal(matchId)) revert MarketClosed(matchId);
         IWhistleRelay.Mirror memory m = _requireOpenAndFresh(matchId);
         if (size == 0 || size > o.sizeRemaining) revert SizeUnavailable(o.sizeRemaining);
         if (size < minSize && size != o.sizeRemaining) revert SizeOutOfRange();
-        if (_takeQueue[matchId].length - _takeQueueHead[matchId] >= MAX_QUEUE) revert QueueFull(matchId);
+        _enqueueFor(matchId, msg.sender, _takeQueue[matchId].length - _takeQueueHead[matchId]);
 
         o.sizeRemaining -= size;
         o.sizeReserved += size;
@@ -420,6 +417,7 @@ contract WhistleExchange is WhistleMarketBase {
                 if (!due) break;
                 _takeQueueHead[matchId] = ++head;
                 ++processed;
+                _dequeueFor(matchId, takes[takeId].taker);
                 if (reason == VoidReason.NONE) _matchTake(matchId, takeId, now_, m.lastTickPublisherMs);
                 else _voidQueuedTake(takeId, reason, m.seq, now_);
             }

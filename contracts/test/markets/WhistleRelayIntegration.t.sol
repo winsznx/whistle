@@ -252,6 +252,205 @@ contract WhistleRelayIntegrationTest is Test {
         assertLt(two - one, 90_000);
     }
 
+    // ---------------------------------------------------------------- M2: BlockClock stamps the end of the second
+
+    /// @dev Unichain blocks carry whole seconds, so a bet in block T really happened somewhere in [T, T + 1) s. In the
+    /// worst case it happened at the last millisecond. A heartbeat published W + S - 500 ms after that true instant
+    /// cleared under a start-of-second stamp and must not clear now.
+    function test_M2_TickAtDelayMinus500AfterTrueQueueTimeCannotClear() public {
+        uint64 secondStartMs = uint64(block.timestamp) * 1000;
+        uint64 trueQueueMs = secondStartMs + 999;
+        uint256 id = _bet(alice);
+        assertEq(book.getBet(id).queuedAtMs, trueQueueMs);
+
+        _advanceSeconds(4);
+        _tickAt(trueQueueMs + 3500 - 500);
+        assertEq(uint8(book.getBet(id).state), uint8(WhistleBook.BetState.QUEUED));
+        assertFalse(relay.isClear(MATCH, seq, book.getBet(id).queuedAtMs, 3500));
+        assertTrue(relay.isClear(MATCH, seq, secondStartMs, 3500), "a start-of-second stamp would have cleared");
+
+        _tickAt(trueQueueMs + 3500 - 1);
+        assertEq(uint8(book.getBet(id).state), uint8(WhistleBook.BetState.QUEUED));
+
+        _tickAt(trueQueueMs + 3500);
+        assertEq(uint8(book.getBet(id).state), uint8(WhistleBook.BetState.MATCHED));
+    }
+
+    /// @dev Whatever millisecond of block second T the bet really happened at, no heartbeat published before that
+    /// instant plus W + S clears it.
+    function testFuzz_M2_NoHeartbeatBeforeTrueQueueTimePlusDelayClears(uint16 trueMillis, uint64 tickMs) public {
+        uint64 trueQueueMs = uint64(block.timestamp) * 1000 + uint64(bound(trueMillis, 0, 999));
+        uint256 id = _bet(alice);
+        uint64 lastTick = relay.mirror(MATCH).lastTickPublisherMs;
+        tickMs = uint64(bound(tickMs, lastTick + 1, trueQueueMs + 3500 - 1));
+        _advanceSeconds(4);
+        _tickAt(tickMs);
+        assertEq(uint8(book.getBet(id).state), uint8(WhistleBook.BetState.QUEUED));
+    }
+
+    /// @dev The +999 cancels in heartbeat age: it still counts whole seconds since the last mirrored heartbeat.
+    function test_M2_HeartbeatAgeUnaffectedByUpperBound() public {
+        assertEq(relay.heartbeatAgeMs(MATCH), 0);
+        _advanceSeconds(3);
+        assertEq(relay.heartbeatAgeMs(MATCH), 3000);
+    }
+
+    // ---------------------------------------------------------------- ITEM_GAS_RESERVE under the relay's gas cap
+
+    /// @dev Gas of one more void (refund to a blocked bettor, so it is credited to `owed`) inside a book `onPlay`, and
+    /// of the trailing `VAULT.release`, on cold storage.
+    function test_Gas_BookVoidPlusReleaseMeasured() public {
+        _queueWorstCaseBettors("v", 2);
+        _playWithoutDispatch();
+        _coolAll();
+        uint256 snap = vm.snapshotState();
+        vm.prank(address(relay));
+        uint256 g = gasleft();
+        book.onPlay(MATCH, seq, false, MatchStatus.LIVE, 1, 0, 1);
+        uint256 one = g - gasleft();
+        vm.revertToState(snap);
+        _coolAll();
+        vm.prank(address(relay));
+        g = gasleft();
+        book.onPlay(MATCH, seq, false, MatchStatus.LIVE, 1, 0, 2);
+        uint256 two = g - gasleft();
+        console2.log("book onPlay, one void + release (gas)", one);
+        console2.log("book void item, refund deferred to owed (gas)", two - one);
+        assertLt(two - one, 90_000);
+    }
+
+    /// @dev Gas of one more lost-bet settlement and of the trailing `VAULT.release` + `VAULT.collect`, on cold storage.
+    function test_Gas_BookLostSettlePlusReleaseAndCollectMeasured() public {
+        _matchAwayBets("s", 2);
+        relay.removeMarket(address(book));
+        relay.removeMarket(address(exchange));
+        _play(PlayKind.FULL_TIME, false, MatchStatus.FINISHED, 1, 0);
+        _coolAll();
+        uint256 snap = vm.snapshotState();
+        uint256 g = gasleft();
+        book.settleMatched(MATCH, 1);
+        uint256 one = g - gasleft();
+        vm.revertToState(snap);
+        _coolAll();
+        g = gasleft();
+        book.settleMatched(MATCH, 2);
+        uint256 two = g - gasleft();
+        console2.log("book settleMatched, one lost bet + release + collect (gas)", one);
+        console2.log("book lost-settle item (gas)", two - one);
+        assertLt(two - one, 90_000);
+    }
+
+    /// @dev Sweeps the relay's per-market gas cap so the per-item check lands at every offset of an item. Worst case
+    /// items: refunds to blacklisted or empty bettors, the first on a fresh match. Raising the
+    /// cap goes from "out of gas before the first item check" to "ends cleanly with no item" to "ends cleanly with
+    /// progress". Once a cap ends cleanly, no larger cap may fail: a failure there means an item started with less than
+    /// it and the trailing vault calls need, and the call lost everything it did.
+    function test_Gas_ReserveKeepsVoidCallsAliveAtEveryCap() public {
+        _queueWorstCaseBettors("w", 12);
+        _sweepCaps(address(book), PlayKind.GOAL, MatchStatus.LIVE);
+    }
+
+    /// @dev Same sweep for FULL_TIME settling lost bets, where each call ends with both `release` and `collect`.
+    function test_Gas_ReserveKeepsSettleCallsAliveAtEveryCap() public {
+        _matchAwayBets("x", 12);
+        _sweepCaps(address(book), PlayKind.FULL_TIME, MatchStatus.FINISHED);
+    }
+
+    /// @dev Same sweep for ABANDONED refunding matched bets of blocked or empty bettors.
+    function test_Gas_ReserveKeepsAbandonCallsAliveAtEveryCap() public {
+        _matchWorstCaseBettors("y", 12);
+        _sweepCaps(address(book), PlayKind.ABANDONED, MatchStatus.ABANDONED);
+    }
+
+    /// @dev Same sweep for the exchange refunding both sides of abandoned takes whose maker and taker hold no USDC.
+    function test_Gas_ReserveKeepsExchangeAbandonCallsAliveAtEveryCap() public {
+        for (uint256 i; i < 6; ++i) {
+            _abandonedTakeWithEmptyAccounts(vm.toString(i));
+        }
+        _sweepCaps(address(exchange), PlayKind.ABANDONED, MatchStatus.ABANDONED);
+    }
+
+    function _sweepCaps(address market, PlayKind kind, MatchStatus status) internal {
+        relay.removeMarket(market == address(book) ? address(exchange) : address(book));
+        bytes32 failedTopic = keccak256("MarketCallFailed(address,bytes4,bytes)");
+        uint256 queuedBefore = book.queueLength(MATCH);
+        uint256 snap = vm.snapshotState();
+        uint32 firstClean;
+        uint32 firstProgress;
+        for (uint32 cap = 60_000; cap <= 420_000; cap += 331) {
+            relay.setMarketCallGas(cap);
+            _coolAll();
+            vm.recordLogs();
+            _play(kind, false, status, 1, 0);
+            Vm.Log[] memory logs = vm.getRecordedLogs();
+            bool failed;
+            for (uint256 i; i < logs.length; ++i) {
+                if (logs[i].topics.length != 0 && logs[i].topics[0] == failedTopic) failed = true;
+            }
+            bool progressed = _progress(market, queuedBefore) != 0;
+            vm.revertToState(snap);
+            if (failed) {
+                assertEq(firstClean, 0, "call failed at a cap above one that ended cleanly");
+                continue;
+            }
+            if (firstClean == 0) firstClean = cap;
+            if (progressed && firstProgress == 0) firstProgress = cap;
+            if (firstProgress != 0) assertTrue(progressed, "progress lost at a larger cap");
+        }
+        console2.log("first cap ending cleanly", firstClean);
+        console2.log("first cap making progress", firstProgress);
+        assertGt(firstClean, 0);
+        assertGt(firstProgress, 0);
+        assertLe(firstProgress, 300_000, "default marketCallGas makes no progress");
+    }
+
+    function _progress(address market, uint256 queuedBefore) internal view returns (uint256) {
+        if (market == address(exchange)) return exchange.settleCursor(MATCH);
+        return book.settleCursor(MATCH) + queuedBefore - book.queueLength(MATCH);
+    }
+
+    /// @dev Bettors who stake their whole balance; every other one is then blacklisted, so its refund goes to `owed`.
+    function _queueWorstCaseBettors(string memory tag, uint256 n) internal {
+        for (uint256 i; i < n; ++i) {
+            address b = makeAddr(string.concat("worst", tag, vm.toString(i)));
+            usdc.mint(b, 1e6);
+            vm.startPrank(b);
+            usdc.approve(address(book), type(uint256).max);
+            book.placeBet(MATCH, Outcome.HOME, 1e6, 0);
+            vm.stopPrank();
+            if (i % 2 == 0) usdc.setBlocked(b, true);
+        }
+    }
+
+    function _matchWorstCaseBettors(string memory tag, uint256 n) internal {
+        _queueWorstCaseBettors(tag, n);
+        _advanceSeconds(4);
+        _tick();
+        book.processQueue(MATCH, ITEMS);
+        assertEq(book.matchedCount(MATCH), n);
+    }
+
+    function _matchAwayBets(string memory tag, uint256 n) internal {
+        for (uint256 i; i < n; ++i) {
+            address b = makeAddr(string.concat("away", tag, vm.toString(i)));
+            _fund(b);
+            vm.prank(b);
+            book.placeBet(MATCH, Outcome.AWAY, 1e6, 0);
+        }
+        _advanceSeconds(4);
+        _tick();
+        book.processQueue(MATCH, ITEMS);
+        assertEq(book.matchedCount(MATCH), n);
+    }
+
+    function _tickAt(uint64 publisherMs) internal {
+        MatchTick[] memory ticks = new MatchTick[](1);
+        IWhistleRelay.Mirror memory m = relay.mirror(MATCH);
+        ticks[0] = MatchTick({ matchId: MATCH, seq: m.seq, open: m.open, fairOdds: odds });
+        vm.prank(proxy);
+        relay.onTick(reactive, publisherMs, ticks, ++originTx, block.number);
+    }
+
     function _abandonedTakeWithEmptyAccounts(string memory tag) internal {
         address freshMaker = makeAddr(string.concat("freshMaker", tag));
         address freshTaker = makeAddr(string.concat("freshTaker", tag));

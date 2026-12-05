@@ -246,8 +246,10 @@ contract WhistleExchangeTest is MarketsFixture {
         uint256 offerId = exchange.postOffer(
             MATCH, Outcome.HOME, WhistleExchange.Side.LAY, ODDS, 1000e6, WhistleExchange.Persistence.KEEP
         );
+        exchange.setMaxQueuedPerAccount(50);
         for (uint256 i; i < exchange.MAX_QUEUE(); ++i) {
-            _take(offerId, 1);
+            vm.prank(_account(i / 50));
+            exchange.take(offerId, 1, ODDS);
         }
         vm.expectRevert(abi.encodeWithSelector(WhistleMarketBase.QueueFull.selector, MATCH));
         _take(offerId, 1);
@@ -294,6 +296,7 @@ contract WhistleExchangeTest is MarketsFixture {
     }
 
     function test_F06_AC2_GasCappedCallsKeepProgress() public {
+        exchange.setMaxQueuedPerAccount(10);
         uint256 offerId = _post(WhistleExchange.Side.LAY, WhistleExchange.Persistence.KEEP);
         for (uint256 i; i < 10; ++i) {
             _take(offerId, 1e6);
@@ -312,6 +315,59 @@ contract WhistleExchangeTest is MarketsFixture {
         uint16 swept = exchange.sweepLapsed{ gas: 170_000 }(MATCH, 25);
         assertGt(swept, 0);
         assertLt(swept, 10);
+    }
+
+    // ---------------------------------------------------------------- L2: final mirror status closes the exchange
+
+    function testFuzz_L2_RevertWhen_MirrorFinalButExchangeNotYet(bool abandonedMatch) public {
+        uint256 offerId = _post(WhistleExchange.Side.LAY, WhistleExchange.Persistence.KEEP);
+        IWhistleRelay.Mirror memory m = relay.mirror(MATCH);
+        m.status = abandonedMatch ? MatchStatus.ABANDONED : MatchStatus.FINISHED;
+        relay.setMirror(MATCH, m);
+        assertTrue(m.open);
+        vm.expectRevert(abi.encodeWithSelector(WhistleMarketBase.MarketClosed.selector, MATCH));
+        _post(WhistleExchange.Side.BACK, WhistleExchange.Persistence.KEEP);
+        vm.expectRevert(abi.encodeWithSelector(WhistleMarketBase.MarketClosed.selector, MATCH));
+        _take(offerId, TAKE);
+    }
+
+    // ---------------------------------------------------------------- L3: per-account queue limit
+
+    function test_L3_RevertWhen_SixthQueuedTakeFromOneAccount() public {
+        uint256 offerId = _post(WhistleExchange.Side.LAY, WhistleExchange.Persistence.KEEP);
+        for (uint256 i; i < 5; ++i) {
+            _take(offerId, 1e6);
+        }
+        assertEq(exchange.queuedBy(MATCH, taker), 5);
+        vm.expectRevert(abi.encodeWithSelector(WhistleMarketBase.TooManyQueued.selector, MATCH));
+        _take(offerId, 1e6);
+        vm.prank(alice);
+        exchange.take(offerId, 1e6, ODDS);
+    }
+
+    function test_L3_MatchedAndVoidedTakesFreeQueueSlots() public {
+        uint256 offerId = _post(WhistleExchange.Side.LAY, WhistleExchange.Persistence.KEEP);
+        for (uint256 i; i < 5; ++i) {
+            _take(offerId, 1e6);
+        }
+        _advanceAndTick(DELAY_PLUS_SKEW);
+        assertEq(exchange.queuedBy(MATCH, taker), 0);
+        assertEq(exchange.matchedCount(MATCH), 5);
+        uint256 second = _post(WhistleExchange.Side.LAY, WhistleExchange.Persistence.KEEP);
+        _take(second, 1e6);
+        assertEq(exchange.queuedBy(MATCH, taker), 1);
+        _goal(1, 0);
+        assertEq(exchange.queuedBy(MATCH, taker), 0);
+    }
+
+    function testFuzz_L3_SetMaxQueuedPerAccount(uint16 v) public {
+        if (v < 1 || v > 50) {
+            vm.expectRevert(WhistleMarketBase.ParamOutOfBounds.selector);
+            exchange.setMaxQueuedPerAccount(v);
+            return;
+        }
+        exchange.setMaxQueuedPerAccount(v);
+        assertEq(exchange.maxQueuedPerAccount(), v);
     }
 
     // ---------------------------------------------------------------- F-06 AC3: lapse on bet stop

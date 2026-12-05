@@ -23,8 +23,11 @@ abstract contract WhistleMarketBase is IWhistleMarket, ReentrancyGuard, Ownable2
     uint16 public constant MAX_QUEUE = 500;
 
     /// @dev Gas kept back before touching another queue or settlement item, so a relay call with a gas cap ends
-    /// early with its progress saved instead of running out of gas and losing all of it.
-    uint256 internal constant ITEM_GAS_RESERVE = 90_000;
+    /// early with its progress saved instead of running out of gas and losing all of it. It must cover the costliest
+    /// single item plus the trailing vault calls: measured at 130,000 to 140,000 for the first PLAY_CHANGED void on a
+    /// fresh match (four zero-to-nonzero writes: queue head, void counter, `owed` and `totalOwed` for a blacklisted
+    /// bettor) followed by a cold `VAULT.release`. The margin above that covers Circle USDC's proxy and blacklist reads.
+    uint256 internal constant ITEM_GAS_RESERVE = 160_000;
 
     uint64 internal constant MIN_BET_DELAY_MS = 500;
     uint64 internal constant MAX_BET_DELAY_MS = 15_000;
@@ -33,6 +36,8 @@ abstract contract WhistleMarketBase is IWhistleMarket, ReentrancyGuard, Ownable2
     uint64 internal constant MAX_MAX_WAIT_MS = 120_000;
     uint64 internal constant MIN_PRICE_AGE_MS = 1000;
     uint64 internal constant MAX_PRICE_AGE_MS = 30_000;
+    uint16 internal constant MIN_MAX_QUEUED_PER_ACCOUNT = 1;
+    uint16 internal constant MAX_MAX_QUEUED_PER_ACCOUNT = 50;
 
     /// @notice The relay this market takes Plays, heartbeats and time from.
     IWhistleRelay public immutable RELAY;
@@ -49,6 +54,12 @@ abstract contract WhistleMarketBase is IWhistleMarket, ReentrancyGuard, Ownable2
     uint64 public maxWaitMs;
     /// @notice Oldest heartbeat age at which new bets are still accepted.
     uint64 public maxPriceAgeMs;
+    /// @notice Most items one account may have waiting in one match's queue at once. Not snapshotted: lowering it only
+    /// stops new items from accounts already at or above the new value.
+    uint16 public maxQueuedPerAccount;
+
+    /// @notice Items each account has waiting in each match's queue right now.
+    mapping(uint32 matchId => mapping(address account => uint256)) public queuedBy;
 
     /// @notice Token amounts whose direct transfer failed, claimable with `withdrawOwed`.
     mapping(address account => uint256 amount) public owed;
@@ -69,6 +80,8 @@ abstract contract WhistleMarketBase is IWhistleMarket, ReentrancyGuard, Ownable2
     event MatchResolved(uint32 indexed matchId, Outcome result, uint8 homeGoals, uint8 awayGoals);
     /// @notice The match was abandoned; every bet on it is refunded.
     event MatchAbandoned(uint32 indexed matchId);
+    /// @notice The per-account queue limit changed.
+    event MaxQueuedPerAccountSet(uint16 maxQueuedPerAccount);
 
     error NotRelay();
     error ZeroAddress();
@@ -79,6 +92,7 @@ abstract contract WhistleMarketBase is IWhistleMarket, ReentrancyGuard, Ownable2
     error PriceStale(uint64 ageMs);
     error NotResolved(uint32 matchId);
     error PriceNotUpdated(uint32 matchId);
+    error TooManyQueued(uint32 matchId);
 
     modifier onlyRelay() {
         if (msg.sender != address(RELAY)) revert NotRelay();
@@ -97,6 +111,8 @@ abstract contract WhistleMarketBase is IWhistleMarket, ReentrancyGuard, Ownable2
         skewMs = 500;
         maxWaitMs = 15_000;
         maxPriceAgeMs = 4000;
+        maxQueuedPerAccount = 5;
+        emit MaxQueuedPerAccountSet(5);
     }
 
     /// @notice Withdraw everything credited to the caller after a failed transfer.
@@ -107,6 +123,14 @@ abstract contract WhistleMarketBase is IWhistleMarket, ReentrancyGuard, Ownable2
         totalOwed -= amount;
         emit OwedWithdrawn(msg.sender, amount);
         USDC.safeTransfer(msg.sender, amount);
+    }
+
+    /// @notice Set how many items one account may have queued on one match at once.
+    /// @param v New limit in [1, 50].
+    function setMaxQueuedPerAccount(uint16 v) external onlyOwner {
+        if (v < MIN_MAX_QUEUED_PER_ACCOUNT || v > MAX_MAX_QUEUED_PER_ACCOUNT) revert ParamOutOfBounds();
+        maxQueuedPerAccount = v;
+        emit MaxQueuedPerAccountSet(v);
     }
 
     /// @notice Stop new bets and offers. Queued items keep processing and settling.
@@ -136,6 +160,19 @@ abstract contract WhistleMarketBase is IWhistleMarket, ReentrancyGuard, Ownable2
         maxPriceAgeMs = maxPriceAgeMs_;
     }
 
+    /// @dev Counts a new queued item against `account`, reverting at the per-account limit or the per-match cap.
+    function _enqueueFor(uint32 matchId, address account, uint256 queueLength) internal {
+        if (queueLength >= MAX_QUEUE) revert QueueFull(matchId);
+        uint256 n = queuedBy[matchId][account];
+        if (n >= maxQueuedPerAccount) revert TooManyQueued(matchId);
+        queuedBy[matchId][account] = n + 1;
+    }
+
+    /// @dev Releases one queued item of `account` once it is matched or voided.
+    function _dequeueFor(uint32 matchId, address account) internal {
+        --queuedBy[matchId][account];
+    }
+
     /// @dev Transfers `amount` to `to`, crediting `owed[to]` instead if the token refuses (for example a blacklist).
     function _pay(address to, uint256 amount) internal {
         if (!USDC.trySafeTransfer(to, amount)) {
@@ -145,14 +182,23 @@ abstract contract WhistleMarketBase is IWhistleMarket, ReentrancyGuard, Ownable2
         }
     }
 
-    /// @dev Reverts unless the match is open, its heartbeat is fresh and that heartbeat is newer than the last Play (so
-    /// odds from before a bet start are never used). Returns the mirror.
+    /// @dev Reverts unless the match is open and not finished or abandoned on the mirror, its heartbeat is fresh and
+    /// that heartbeat is newer than the last Play (so odds from before a bet start are never used). Returns the mirror.
     function _requireOpenAndFresh(uint32 matchId) internal view returns (IWhistleRelay.Mirror memory m) {
-        m = RELAY.mirror(matchId);
-        if (m.seq == 0 || !m.open) revert MarketClosed(matchId);
+        m = _requireOpen(matchId);
         uint64 age = RELAY.heartbeatAgeMs(matchId);
         if (age > maxPriceAgeMs) revert PriceStale(age);
         if (m.lastTickPublisherMs <= m.lastPlayPublisherMs) revert PriceNotUpdated(matchId);
+    }
+
+    /// @dev Reverts unless the match is final neither here nor on the mirror, and the mirror says it is open. A final
+    /// mirror status closes the market even if this market has not applied it yet (its `onPlay` call failed).
+    function _requireOpen(uint32 matchId) internal view returns (IWhistleRelay.Mirror memory m) {
+        if (_isFinal(matchId)) revert MarketClosed(matchId);
+        m = RELAY.mirror(matchId);
+        if (m.seq == 0 || !m.open || m.status == MatchStatus.FINISHED || m.status == MatchStatus.ABANDONED) {
+            revert MarketClosed(matchId);
+        }
     }
 
     function _mirrorSeq(uint32 matchId) internal view returns (uint32) {
@@ -204,6 +250,10 @@ abstract contract WhistleMarketBase is IWhistleMarket, ReentrancyGuard, Ownable2
             result[matchId] = r;
             resolved[matchId] = true;
             emit MatchResolved(matchId, r, homeGoals, awayGoals);
+            _onResolved(matchId, r);
         }
     }
+
+    /// @dev Called once when a match's result is fixed. Markets that report open settlement override it.
+    function _onResolved(uint32, Outcome) internal virtual { }
 }

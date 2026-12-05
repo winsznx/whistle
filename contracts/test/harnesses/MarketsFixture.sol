@@ -116,6 +116,12 @@ abstract contract MarketsFixture is Test {
         relay.heartbeat(MATCH, odds);
     }
 
+    /// @dev A funded account approved on every market, distinct per index.
+    function _account(uint256 i) internal returns (address who) {
+        who = makeAddr(string.concat("account", vm.toString(i)));
+        if (usdc.allowance(who, address(book)) == 0) _fund(who, 1000e6);
+    }
+
     function _bet(address who, uint128 stake) internal returns (uint256) {
         vm.prank(who);
         return book.placeBet(MATCH, Outcome.HOME, stake, 0);

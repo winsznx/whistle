@@ -160,6 +160,8 @@ contract RelayHarness {
         if (seq > m.seq) {
             m.seq = seq;
             m.open = open;
+        } else if (publisherMs <= m.lastTickPublisherMs) {
+            return;
         }
         m.fairOdds = fairOdds;
         m.lastTickPublisherMs = publisherMs;

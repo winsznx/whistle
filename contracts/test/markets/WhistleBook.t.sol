@@ -138,6 +138,7 @@ contract WhistleBookTest is MarketsFixture {
     }
 
     function test_RevertWhen_F04_AC1_ExposureLimit() public {
+        book.setMaxQueuedPerAccount(10);
         for (uint256 i; i < 7; ++i) {
             _bet(alice, STAKE);
         }
@@ -174,11 +175,118 @@ contract WhistleBookTest is MarketsFixture {
 
     function test_RevertWhen_QueueFull() public {
         book.setParams(300, 0.01e6, 5e6, 1_000_000e6, 3000, 500, 15_000, 4000);
+        book.setMaxQueuedPerAccount(50);
         for (uint256 i; i < book.MAX_QUEUE(); ++i) {
-            _bet(alice, 0.01e6);
+            _bet(_account(i / 50), 0.01e6);
         }
         vm.expectRevert(abi.encodeWithSelector(WhistleMarketBase.QueueFull.selector, MATCH));
         _bet(alice, 0.01e6);
+    }
+
+    // ---------------------------------------------------------------- L2: final mirror status closes the book
+
+    /// @dev The book's own onPlay for the final Play failed (or has not run), so only the mirror knows the match is
+    /// over. Even a mirror that still says open must not take bets.
+    function testFuzz_L2_RevertWhen_MirrorFinalButBookNotYet(bool abandonedMatch) public {
+        IWhistleRelay.Mirror memory m = relay.mirror(MATCH);
+        m.status = abandonedMatch ? MatchStatus.ABANDONED : MatchStatus.FINISHED;
+        relay.setMirror(MATCH, m);
+        assertTrue(m.open);
+        assertFalse(book.resolved(MATCH) || book.abandoned(MATCH));
+        (,,, bool open) = book.quote(MATCH, Outcome.HOME);
+        assertFalse(open);
+        vm.expectRevert(abi.encodeWithSelector(WhistleMarketBase.MarketClosed.selector, MATCH));
+        _bet(alice, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(WhistleMarketBase.MarketClosed.selector, MATCH));
+        vm.prank(alice);
+        controlBook.placeBet(MATCH, Outcome.HOME, STAKE, 0);
+    }
+
+    // ---------------------------------------------------------------- L3: per-account queue limit
+
+    function test_L3_RevertWhen_SixthQueuedBetFromOneAccount() public {
+        assertEq(book.maxQueuedPerAccount(), 5);
+        for (uint256 i; i < 5; ++i) {
+            _bet(alice, 0.5e6);
+        }
+        assertEq(book.queuedBy(MATCH, alice), 5);
+        vm.expectRevert(abi.encodeWithSelector(WhistleMarketBase.TooManyQueued.selector, MATCH));
+        _bet(alice, 0.5e6);
+        _bet(bob, 0.5e6);
+        assertEq(book.queuedBy(MATCH, bob), 1);
+    }
+
+    function test_L3_MatchedAndVoidedBetsFreeQueueSlots() public {
+        for (uint256 i; i < 5; ++i) {
+            _bet(alice, 0.5e6);
+        }
+        _advanceAndTick(DELAY_PLUS_SKEW);
+        assertEq(book.queuedBy(MATCH, alice), 0);
+        for (uint256 i; i < 5; ++i) {
+            _bet(alice, 0.5e6);
+        }
+        assertEq(book.queuedBy(MATCH, alice), 5);
+        _goal(1, 0);
+        assertEq(book.queuedBy(MATCH, alice), 0);
+        assertEq(book.queueLength(MATCH), 0);
+    }
+
+    function test_L3_TimedOutBetsFreeQueueSlots() public {
+        _bet(alice, 0.5e6);
+        _advance(TIMEOUT_AFTER + 1);
+        book.processQueue(MATCH, 10);
+        assertEq(book.queuedBy(MATCH, alice), 0);
+    }
+
+    function test_L3_LimitIsPerMatch() public {
+        for (uint256 i; i < 5; ++i) {
+            _bet(alice, 0.5e6);
+        }
+        uint32 other = MATCH + 1;
+        relay.play(other, true, MatchStatus.LIVE, 0, 0);
+        relay.heartbeat(other, odds);
+        vm.prank(alice);
+        book.placeBet(other, Outcome.HOME, 0.5e6, 0);
+        assertEq(book.queuedBy(other, alice), 1);
+    }
+
+    function test_L3_ControlBookHasNoQueueLimit() public {
+        for (uint256 i; i < 7; ++i) {
+            vm.prank(alice);
+            controlBook.placeBet(MATCH, Outcome.HOME, 0.5e6, 0);
+        }
+        assertEq(controlBook.queuedBy(MATCH, alice), 0);
+    }
+
+    function test_L3_LoweringLimitBlocksNewBetsOnlyAndQueuedStillClear() public {
+        for (uint256 i; i < 4; ++i) {
+            _bet(alice, 0.5e6);
+        }
+        book.setMaxQueuedPerAccount(2);
+        vm.expectRevert(abi.encodeWithSelector(WhistleMarketBase.TooManyQueued.selector, MATCH));
+        _bet(alice, 0.5e6);
+        _advanceAndTick(DELAY_PLUS_SKEW);
+        assertEq(book.matchedCount(MATCH), 4);
+        assertEq(book.queuedBy(MATCH, alice), 0);
+        _bet(alice, 0.5e6);
+    }
+
+    function testFuzz_L3_SetMaxQueuedPerAccount(uint16 v) public {
+        if (v < 1 || v > 50) {
+            vm.expectRevert(WhistleMarketBase.ParamOutOfBounds.selector);
+            book.setMaxQueuedPerAccount(v);
+            return;
+        }
+        vm.expectEmit(address(book));
+        emit WhistleMarketBase.MaxQueuedPerAccountSet(v);
+        book.setMaxQueuedPerAccount(v);
+        assertEq(book.maxQueuedPerAccount(), v);
+    }
+
+    function test_RevertWhen_L3_SetMaxQueuedPerAccountNotOwner() public {
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, alice));
+        vm.prank(alice);
+        book.setMaxQueuedPerAccount(10);
     }
 
     // ---------------------------------------------------------------- F-04 AC2: book odds
@@ -351,6 +459,7 @@ contract WhistleBookTest is MarketsFixture {
     }
 
     function test_F04_AC4_GasCappedCallStopsEarlyAndKeepsProgress() public {
+        book.setMaxQueuedPerAccount(10);
         for (uint256 i; i < 10; ++i) {
             _bet(alice, 1e6);
         }
@@ -365,6 +474,7 @@ contract WhistleBookTest is MarketsFixture {
     }
 
     function test_F04_AC6_GasCappedSettleKeepsProgress() public {
+        book.setMaxQueuedPerAccount(10);
         for (uint256 i; i < 10; ++i) {
             vm.prank(alice);
             book.placeBet(MATCH, Outcome.AWAY, 1e6, 0);
@@ -372,7 +482,7 @@ contract WhistleBookTest is MarketsFixture {
         _advanceAndTick(DELAY_PLUS_SKEW);
         relay.setMaxItemsPerCall(0);
         _fullTime(1, 0);
-        book.settleMatched{ gas: 130_000 }(MATCH, 25);
+        book.settleMatched{ gas: 190_000 }(MATCH, 25);
         uint256 cursor = book.settleCursor(MATCH);
         assertGt(cursor, 0);
         assertLt(cursor, 10);

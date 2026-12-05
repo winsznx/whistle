@@ -57,6 +57,13 @@ contract MarketsInvariantTest is Test {
         _assertVault(controlBook);
     }
 
+    /// I3 (mark): the vault's total assets are its cash plus losing stakes of resolved matches still in the book minus
+    /// winnings of resolved matches not yet claimed, and both pending amounts equal the sums over the bets.
+    function invariant_I3_VaultMarkedToResolvedResults() public view {
+        _assertMark(book);
+        _assertMark(controlBook);
+    }
+
     /// I4: book balance == stakes of QUEUED + MATCHED + WON-unclaimed bets + owed pull payments.
     function invariant_I4_BookBalanceMatchesStakes() public view {
         _assertBookBalance(book);
@@ -92,6 +99,36 @@ contract MarketsInvariantTest is Test {
         assertFalse(handler.i6Violated());
     }
 
+    /// Per-account queue counters equal the QUEUED bets and takes of each account, summed over every match so far.
+    function invariant_QueuedByMatchesQueuedItems() public view {
+        uint32 lastMatch = handler.matchId();
+        for (uint256 i; i < handler.actorCount(); ++i) {
+            address a = handler.actorAt(i);
+            uint256 counted;
+            uint256 takesCounted;
+            for (uint32 m = 1; m <= lastMatch; ++m) {
+                counted += book.queuedBy(m, a);
+                takesCounted += exchange.queuedBy(m, a);
+                assertLe(book.queuedBy(m, a), book.maxQueuedPerAccount());
+                assertLe(exchange.queuedBy(m, a), exchange.maxQueuedPerAccount());
+            }
+            uint256 queued;
+            uint256 last = book.nextBetId();
+            for (uint256 id = 1; id < last; ++id) {
+                WhistleBook.Bet memory b = book.getBet(id);
+                if (b.bettor == a && b.state == WhistleBook.BetState.QUEUED) ++queued;
+            }
+            uint256 queuedTakes;
+            uint256 lastTake = exchange.nextTakeId();
+            for (uint256 id = 1; id < lastTake; ++id) {
+                WhistleExchange.Take memory t = exchange.getTake(id);
+                if (t.taker == a && t.state == WhistleExchange.TakeState.QUEUED) ++queuedTakes;
+            }
+            assertEq(counted, queued);
+            assertEq(takesCounted, queuedTakes);
+        }
+    }
+
     /// Markets never revert when the relay calls onPlay or processQueue.
     function invariant_MarketsNeverRevertInsideRelayCalls() public view {
         assertEq(relay.marketCallFailures(), 0);
@@ -107,6 +144,27 @@ contract MarketsInvariantTest is Test {
         }
         assertGe(usdc.balanceOf(address(v)), v.reserved());
         assertEq(v.reserved(), liabilities);
+    }
+
+    function _assertMark(WhistleBook target) internal view {
+        LiquidityVault v = target.VAULT();
+        uint256 toCollect;
+        uint256 toPay;
+        uint256 last = target.nextBetId();
+        for (uint256 id = 1; id < last; ++id) {
+            WhistleBook.Bet memory b = target.getBet(id);
+            bool decided = target.resolved(b.matchId);
+            bool won = decided && b.outcome == target.result(b.matchId);
+            if (b.state == WhistleBook.BetState.WON || (b.state == WhistleBook.BetState.MATCHED && won)) {
+                toPay += OddsMath.winnings(b.stake, b.odds);
+            } else if (b.state == WhistleBook.BetState.MATCHED && decided) {
+                toCollect += b.stake;
+            }
+        }
+        assertEq(target.pendingCollect(), toCollect);
+        assertEq(target.pendingPayout(), toPay);
+        assertLe(toPay, v.reserved());
+        assertEq(v.totalAssets(), usdc.balanceOf(address(v)) + toCollect - toPay);
     }
 
     function _assertBookBalance(WhistleBook target) internal view {

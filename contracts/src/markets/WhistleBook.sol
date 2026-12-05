@@ -5,6 +5,7 @@ import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import { IERC20Permit } from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Permit.sol";
 import { SafeERC20 } from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
+import { IHouseBook } from "../interfaces/IHouseBook.sol";
 import { IWhistleMarket } from "../interfaces/IWhistleMarket.sol";
 import { IWhistleRelay } from "../interfaces/IWhistleRelay.sol";
 import { OddsMath } from "../libraries/OddsMath.sol";
@@ -16,7 +17,7 @@ import { WhistleMarketBase } from "./WhistleMarketBase.sol";
 /// @notice Fixed-odds Match Odds book backed by a `LiquidityVault`. In-play bets wait out the bet delay and are matched
 /// only if a source heartbeat proves play did not change. With `DELAY_ENABLED = false` this is the control market:
 /// bets match at placement and Plays never void them.
-contract WhistleBook is WhistleMarketBase {
+contract WhistleBook is WhistleMarketBase, IHouseBook {
     using SafeERC20 for IERC20;
 
     enum BetState {
@@ -42,6 +43,11 @@ contract WhistleBook is WhistleMarketBase {
         uint64 delayPlusSkewMs;
         uint64 maxWaitMs;
         uint64 settledAtMs;
+    }
+
+    struct MatchedTotals {
+        uint128 stake;
+        uint128 winnings;
     }
 
     uint16 internal constant MAX_MARGIN_BPS = 2000;
@@ -73,12 +79,19 @@ contract WhistleBook is WhistleMarketBase {
     mapping(uint32 matchId => uint256) public matchedCount;
     /// @notice Index into the match's bet list up to which bets were settled.
     mapping(uint32 matchId => uint256) public settleCursor;
+    /// @notice Losing stakes of resolved matches not yet moved to the vault: LOST-to-be bets still MATCHED.
+    uint128 public pendingCollect;
+    /// @notice Winnings of resolved matches not yet paid: winning bets still MATCHED or WON.
+    uint128 public pendingPayout;
 
     /// @dev Every bet on a match in placement order. Bets from `_queueHead` on are QUEUED; the control market moves
     /// the head past each bet as it is placed.
     mapping(uint32 matchId => uint256[]) internal _queue;
     mapping(uint32 matchId => uint256) internal _queueHead;
     mapping(address bettor => uint256[]) internal _betsOf;
+    /// @dev Stake and winnings of every bet ever matched, per match and outcome. A bet leaves MATCHED only once its
+    /// match is final and no bet is matched after that, so at resolution these are exactly the MATCHED bets.
+    mapping(uint32 matchId => mapping(Outcome => MatchedTotals)) internal _matchedTotals;
 
     event BetQueued(
         uint256 indexed betId,
@@ -205,7 +218,7 @@ contract WhistleBook is WhistleMarketBase {
     function claim(uint256[] calldata betIds) external nonReentrant {
         uint256 total = 0;
         uint256 toRelease = 0;
-        uint256 toPayout = 0;
+        uint128 toPayout = 0;
         uint64 now_ = 0;
         for (uint256 i; i < betIds.length; ++i) {
             uint256 betId = betIds[i];
@@ -228,6 +241,7 @@ contract WhistleBook is WhistleMarketBase {
             toPayout += win;
             emit Claimed(betId, msg.sender, amount);
         }
+        pendingPayout -= toPayout;
         _settleWithVault(toRelease, 0);
         if (toPayout != 0) VAULT.payout(address(this), toPayout);
         _pay(msg.sender, total);
@@ -290,7 +304,13 @@ contract WhistleBook is WhistleMarketBase {
         fairOdds = m.fairOdds[uint8(outcome)];
         bookOdds = fairOdds == 0 ? 0 : OddsMath.bookOdds(fairOdds, marginBps);
         priceAgeMs = RELAY.heartbeatAgeMs(matchId);
-        open = m.seq != 0 && m.open && !_isFinal(matchId);
+        open = m.seq != 0 && m.open && !_isFinal(matchId) && m.status != MatchStatus.FINISHED
+            && m.status != MatchStatus.ABANDONED;
+    }
+
+    /// @inheritdoc IHouseBook
+    function pendingSettlement() external view returns (uint256 toCollect, uint256 toPay) {
+        return (pendingCollect, pendingPayout);
     }
 
     /// @notice Full bet record.
@@ -315,7 +335,6 @@ contract WhistleBook is WhistleMarketBase {
         internal
         returns (uint256 betId)
     {
-        if (_isFinal(matchId)) revert MarketClosed(matchId);
         IWhistleRelay.Mirror memory m = _requireOpenAndFresh(matchId);
         if (stake < minStake || stake > maxStake) revert StakeOutOfRange();
         uint32 fair = m.fairOdds[uint8(outcome)];
@@ -326,7 +345,7 @@ contract WhistleBook is WhistleMarketBase {
         uint128 newExposure = exposure[matchId][outcome] + liab;
         if (newExposure > maxExposurePerOutcome) revert ExposureLimit();
         if (VAULT.freeAssets() < liab) revert HouseCannotCover();
-        if (DELAY_ENABLED && _queue[matchId].length - _queueHead[matchId] >= MAX_QUEUE) revert QueueFull(matchId);
+        if (DELAY_ENABLED) _enqueueFor(matchId, msg.sender, _queue[matchId].length - _queueHead[matchId]);
 
         betId = nextBetId++;
         exposure[matchId][outcome] = newExposure;
@@ -367,6 +386,7 @@ contract WhistleBook is WhistleMarketBase {
             all.push(betId);
             _queueHead[matchId] = all.length;
             ++matchedCount[matchId];
+            _addMatched(matchId, outcome, stake, odds);
             emit BetQueued(betId, msg.sender, matchId, outcome, stake, odds, m.seq, now_, now_);
             emit BetMatched(betId, matchId, now_, m.lastTickPublisherMs);
         }
@@ -408,6 +428,7 @@ contract WhistleBook is WhistleMarketBase {
                 if (!due) break;
                 _queueHead[matchId] = ++head;
                 ++processed;
+                _dequeueFor(matchId, bets[betId].bettor);
                 if (reason == VoidReason.NONE) _matchBet(matchId, betId, now_, m.lastTickPublisherMs);
                 else toRelease += _voidBet(betId, reason, now_);
             }
@@ -428,9 +449,29 @@ contract WhistleBook is WhistleMarketBase {
     }
 
     function _matchBet(uint32 matchId, uint256 betId, uint64 now_, uint64 tickMs) internal {
-        bets[betId].state = BetState.MATCHED;
+        Bet storage b = bets[betId];
+        b.state = BetState.MATCHED;
         ++matchedCount[matchId];
+        _addMatched(matchId, b.outcome, b.stake, b.odds);
         emit BetMatched(betId, matchId, now_, tickMs);
+    }
+
+    function _addMatched(uint32 matchId, Outcome outcome, uint128 stake, uint32 odds) internal {
+        MatchedTotals storage t = _matchedTotals[matchId][outcome];
+        t.stake += stake;
+        t.winnings += OddsMath.winnings(stake, odds);
+    }
+
+    /// @dev Moves the match's matched totals into what the vault marks its share price with: losing stakes into
+    /// `pendingCollect`, winnings into `pendingPayout`. Runs once, when the result is fixed.
+    function _onResolved(uint32 matchId, Outcome winner) internal override {
+        uint128 toCollect;
+        for (uint8 i; i < 3; ++i) {
+            MatchedTotals storage t = _matchedTotals[matchId][Outcome(i)];
+            if (Outcome(i) == winner) pendingPayout += t.winnings;
+            else toCollect += t.stake;
+        }
+        pendingCollect += toCollect;
     }
 
     /// @dev Returns the liability to release and the losing stakes to move to the vault.
@@ -467,6 +508,7 @@ contract WhistleBook is WhistleMarketBase {
         b.state = BetState.LOST;
         toRelease = OddsMath.liability(b.stake, b.odds);
         toCollect = b.stake;
+        pendingCollect -= toCollect;
         exposure[matchId][b.outcome] -= toRelease;
         emit BetSettled(betId, matchId, false, now_);
     }

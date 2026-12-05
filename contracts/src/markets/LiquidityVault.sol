@@ -8,9 +8,15 @@ import { ERC4626 } from "@openzeppelin/contracts/token/ERC20/extensions/ERC4626.
 import { SafeERC20 } from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import { Math } from "@openzeppelin/contracts/utils/math/Math.sol";
 
+import { IHouseBook } from "../interfaces/IHouseBook.sol";
+
 /// @title LiquidityVault
 /// @notice ERC-4626 house vault that takes the other side of one book's bets. Liability for open bets is reserved
 /// and cannot be withdrawn.
+/// @dev The share price is marked to resolved results: `totalAssets()` adds losing stakes the book still holds and
+/// subtracts winnings not yet claimed, both for matches the book has resolved. Settling and claiming then move cash
+/// without moving the share price, so nobody gains by depositing or redeeming between a result and its settlement.
+/// Withdrawals stay limited by cash on hand: `freeAssets() = balance - reserved`.
 contract LiquidityVault is ERC4626, Ownable2Step {
     using SafeERC20 for IERC20;
 
@@ -88,10 +94,20 @@ contract LiquidityVault is ERC4626, Ownable2Step {
         IERC20(asset()).safeTransferFrom(msg.sender, address(this), a);
     }
 
-    /// @notice Assets not reserved for open bets.
+    /// @notice Cash in the vault not reserved for open bets. Withdrawals and new liability are limited by it.
     function freeAssets() public view returns (uint256) {
-        uint256 assets = totalAssets();
-        return assets > reserved ? assets - reserved : 0;
+        uint256 cash = IERC20(asset()).balanceOf(address(this));
+        return cash > reserved ? cash - reserved : 0;
+    }
+
+    /// @notice Cash plus losing stakes the book still holds for resolved matches, minus winnings owed on them.
+    /// @dev Winnings owed are part of `reserved`, which never exceeds cash, so the result cannot underflow.
+    function totalAssets() public view override returns (uint256) {
+        uint256 cash = IERC20(asset()).balanceOf(address(this));
+        address b = book;
+        if (b == address(0)) return cash;
+        (uint256 toCollect, uint256 toPay) = IHouseBook(b).pendingSettlement();
+        return cash + toCollect - toPay;
     }
 
     /// @inheritdoc ERC4626

@@ -315,7 +315,7 @@ contract MarketsHandler is CommonBase, StdCheats, StdUtils {
         lagMs = uint64(bound(lagMs, 0, 2000));
         IWhistleRelay.Mirror memory m = relay.mirror(matchId);
         uint64 publisherMs = relay.nowMs() - lagMs;
-        if (publisherMs < m.lastTickPublisherMs) publisherMs = m.lastTickPublisherMs;
+        if (publisherMs <= m.lastTickPublisherMs) publisherMs = m.lastTickPublisherMs + 1;
         relay.heartbeatAt(matchId, m.seq, m.open, odds, publisherMs);
     }
 

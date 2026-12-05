@@ -54,6 +54,11 @@ contract WhistleRelay is IWhistleRelay, AbstractCallback, Ownable2Step {
     event TickMirrored(uint64 publisherTsMs, uint64 localMs, uint8 count, uint256 originTxHash);
     event StaleIgnored(uint32 indexed matchId, uint32 mirrorSeq, uint32 gotSeq, uint256 originTxHash);
     event SeqAdoptedFromTick(uint32 indexed matchId, uint32 seq, bool open, uint256 originTxHash);
+    /// @notice A heartbeat entry for the mirror's current play number was not newer than the last one mirrored (late
+    ///         or repeated delivery) and was skipped. `StaleIgnored` covers entries with an older play number.
+    event TickOutOfOrder(
+        uint32 indexed matchId, uint32 seq, uint64 lastTickPublisherMs, uint64 gotPublisherMs, uint256 originTxHash
+    );
     event MarketRegistered(address indexed market);
     event MarketRemoved(address indexed market);
     event MarketCallFailed(address indexed market, bytes4 selector, bytes reason);
@@ -142,8 +147,10 @@ contract WhistleRelay is IWhistleRelay, AbstractCallback, Ownable2Step {
     }
 
     /// @notice Mirrors a heartbeat, then lets every market process its queue for every match in it.
-    /// @dev An entry older than the mirror is ignored. An entry newer than the mirror (its Play was lost or is late)
-    ///      adopts `seq` and `open` without inventing a Play kind.
+    /// @dev An entry older than the mirror is ignored (`StaleIgnored`). An entry for the mirror's play number whose
+    ///      publisher time is not after the last mirrored heartbeat is ignored (`TickOutOfOrder`), so a late or repeated
+    ///      delivery can never roll back odds, `lastTickPublisherMs` or the heartbeat age. An entry newer than the mirror
+    ///      (its Play was lost or is late) adopts `seq` and `open` without inventing a Play kind.
     /// @param rvm Reactive contract address injected by the callback proxy.
     /// @param publisherTsMs Publisher time of the heartbeat in Unix ms.
     /// @param ticks One entry per match.
@@ -286,6 +293,9 @@ contract WhistleRelay is IWhistleRelay, AbstractCallback, Ownable2Step {
             m.seq = t.seq;
             m.open = t.open;
             emit SeqAdoptedFromTick(t.matchId, t.seq, t.open, originTxHash);
+        } else if (publisherTsMs <= m.lastTickPublisherMs) {
+            emit TickOutOfOrder(t.matchId, mirrorSeq, m.lastTickPublisherMs, publisherTsMs, originTxHash);
+            return;
         }
         m.fairOdds = t.fairOdds;
         m.lastTickPublisherMs = publisherTsMs;

@@ -66,11 +66,20 @@ contract ClocksTest is Test {
         }
     }
 
-    function testFuzz_BlockClock_IsBlockTimeInMs(uint64 timestamp) public {
+    function testFuzz_BlockClock_IsUpperBoundOfBlockSecond(uint64 timestamp) public {
         timestamp = uint64(bound(timestamp, 0, type(uint32).max));
         BlockClock clock = new BlockClock();
         vm.warp(timestamp);
-        assertEq(clock.nowMs(), timestamp * 1000);
+        assertEq(clock.nowMs(), timestamp * 1000 + 999);
+    }
+
+    function testFuzz_BlockClock_NeverEarlierThanAnyInstantOfTheSecond(uint64 timestamp, uint16 trueMillis) public {
+        timestamp = uint64(bound(timestamp, 0, type(uint32).max));
+        trueMillis = uint16(bound(trueMillis, 0, 999));
+        BlockClock clock = new BlockClock();
+        vm.warp(timestamp);
+        assertGe(clock.nowMs(), timestamp * 1000 + trueMillis);
+        assertLt(clock.nowMs(), (timestamp + 1) * 1000);
     }
 
     function _etchBaseTime(uint16 millisPart) internal {

@@ -205,6 +205,37 @@ contract WhistleFeedTest is Test {
         feed.repostFinalPlay(MATCH, at);
     }
 
+    function test_RevertWhen_FullTimePostedOpen() public {
+        _list(MATCH);
+        _kickOff(MATCH);
+        uint64 at = _nextTs();
+        vm.prank(publisher);
+        vm.expectRevert(abi.encodeWithSelector(WhistleFeed.OpenMismatch.selector, MATCH));
+        feed.postPlay(MATCH, PlayKind.FULL_TIME, 0, 0, 0, 90, true, at, REF);
+        assertEq(uint8(feed.matchState(MATCH).status), uint8(MatchStatus.LIVE));
+    }
+
+    function test_RevertWhen_AbandonedPostedOpen() public {
+        _list(MATCH);
+        uint64 at = _nextTs();
+        vm.prank(publisher);
+        vm.expectRevert(abi.encodeWithSelector(WhistleFeed.OpenMismatch.selector, MATCH));
+        feed.postPlay(MATCH, PlayKind.ABANDONED, 0, 0, 0, 0, true, at, REF);
+    }
+
+    /// @dev Every kind except the two final ones may still be posted open (the publisher decides bet start).
+    function testFuzz_PostPlay_OnlyFinalKindsMustBeClosed(uint8 rawKind) public {
+        PlayKind kind = PlayKind(bound(rawKind, uint8(PlayKind.KICK_OFF), uint8(PlayKind.BET_START)));
+        _list(MATCH);
+        _kickOff(MATCH);
+        uint64 at = _nextTs();
+        bool isFinal = kind == PlayKind.FULL_TIME || kind == PlayKind.ABANDONED;
+        if (isFinal) vm.expectRevert(abi.encodeWithSelector(WhistleFeed.OpenMismatch.selector, MATCH));
+        vm.prank(publisher);
+        feed.postPlay(MATCH, kind, 0, 0, 0, 10, true, at, REF);
+        if (!isFinal) assertTrue(feed.matchState(MATCH).open);
+    }
+
     function test_PostPlay_AbandonedSetsStatus() public {
         _list(MATCH);
         _play(MATCH, PlayKind.ABANDONED, 0, 0, 0, false);

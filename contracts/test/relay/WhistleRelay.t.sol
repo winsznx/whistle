@@ -44,6 +44,9 @@ contract WhistleRelayTest is Test {
     event TickMirrored(uint64 publisherTsMs, uint64 localMs, uint8 count, uint256 originTxHash);
     event StaleIgnored(uint32 indexed matchId, uint32 mirrorSeq, uint32 gotSeq, uint256 originTxHash);
     event SeqAdoptedFromTick(uint32 indexed matchId, uint32 seq, bool open, uint256 originTxHash);
+    event TickOutOfOrder(
+        uint32 indexed matchId, uint32 seq, uint64 lastTickPublisherMs, uint64 gotPublisherMs, uint256 originTxHash
+    );
     event MarketRegistered(address indexed market);
     event MarketRemoved(address indexed market);
     event MarketCallFailed(address indexed market, bytes4 selector, bytes reason);
@@ -225,6 +228,74 @@ contract WhistleRelayTest is Test {
         _tick(T0 + 100, _ticks1(MATCH, 3, true));
         assertEq(relay.lastAnyTickLocalMs(), T0 + 999);
         assertEq(relay.heartbeatAgeMs(MATCH), type(uint64).max);
+    }
+
+    function test_OnTick_SameSeqOlderHeartbeatIsSkipped() public {
+        _play(MATCH, 2, PlayKind.KICK_OFF, true, MatchStatus.LIVE, 0, 0, T0);
+        clock.set(T0 + 2_000);
+        MatchTick[] memory newer = _ticks1(MATCH, 2, true);
+        _tick(T0 + 2_000, newer);
+
+        clock.set(T0 + 3_000);
+        MatchTick[] memory older = _ticks1(MATCH, 2, true);
+        older[0].fairOdds = [uint32(90_000), uint32(90_000), uint32(90_000)];
+        vm.expectEmit(true, false, false, true, address(relay));
+        emit TickOutOfOrder(MATCH, 2, T0 + 2_000, T0 + 1_500, TX);
+        _tick(T0 + 1_500, older);
+
+        IWhistleRelay.Mirror memory m = relay.mirror(MATCH);
+        assertEq(m.fairOdds[0], newer[0].fairOdds[0]);
+        assertEq(m.lastTickPublisherMs, T0 + 2_000);
+        assertEq(m.lastTickLocalMs, T0 + 2_000, "a late heartbeat must not refresh the heartbeat age");
+        assertEq(relay.heartbeatAgeMs(MATCH), 1_000);
+    }
+
+    function test_OnTick_RepeatedHeartbeatIsSkipped() public {
+        _play(MATCH, 2, PlayKind.KICK_OFF, true, MatchStatus.LIVE, 0, 0, T0);
+        clock.set(T0 + 2_000);
+        _tick(T0 + 2_000, _ticks1(MATCH, 2, true));
+        clock.set(T0 + 5_000);
+        vm.expectEmit(true, false, false, true, address(relay));
+        emit TickOutOfOrder(MATCH, 2, T0 + 2_000, T0 + 2_000, TX);
+        _tick(T0 + 2_000, _ticks1(MATCH, 2, true));
+        assertEq(relay.heartbeatAgeMs(MATCH), 3_000);
+    }
+
+    function test_OnTick_OutOfOrderEntrySkippedOthersMirrored() public {
+        _play(MATCH, 2, PlayKind.KICK_OFF, true, MatchStatus.LIVE, 0, 0, T0);
+        _tick(T0 + 2_000, _ticks1(MATCH, 2, true));
+        MatchTick[] memory ticks = new MatchTick[](2);
+        ticks[0] = _entry(MATCH, 2, true);
+        ticks[1] = _entry(OTHER, 1, true);
+        _tick(T0 + 1_000, ticks);
+        assertEq(relay.mirror(MATCH).lastTickPublisherMs, T0 + 2_000);
+        assertEq(relay.mirror(OTHER).lastTickPublisherMs, T0 + 1_000);
+    }
+
+    function test_OnTick_HigherSeqStillAdoptedWhateverItsTime() public {
+        _play(MATCH, 2, PlayKind.KICK_OFF, true, MatchStatus.LIVE, 0, 0, T0);
+        _tick(T0 + 2_000, _ticks1(MATCH, 2, true));
+        _tick(T0 + 1_000, _ticks1(MATCH, 3, false));
+        assertEq(relay.mirror(MATCH).seq, 3);
+    }
+
+    /// @dev lastTickPublisherMs per seq never decreases, and an out-of-order heartbeat leaves the mirror untouched.
+    function testFuzz_OnTick_SameSeqHeartbeatNeverRollsBack(uint64 first, uint64 second) public {
+        first = uint64(bound(first, T0 + 1, T0 + 1e9));
+        second = uint64(bound(second, T0 + 1, T0 + 1e9));
+        _play(MATCH, 2, PlayKind.KICK_OFF, true, MatchStatus.LIVE, 0, 0, T0);
+        _tick(first, _ticks1(MATCH, 2, true));
+        IWhistleRelay.Mirror memory before = relay.mirror(MATCH);
+        clock.set(T0 + 1e10);
+        _tick(second, _ticks1(MATCH, 2, true));
+        IWhistleRelay.Mirror memory m = relay.mirror(MATCH);
+        if (second > first) {
+            assertEq(m.lastTickPublisherMs, second);
+            assertEq(m.lastTickLocalMs, T0 + 1e10);
+        } else {
+            assertEq(m.lastTickPublisherMs, before.lastTickPublisherMs);
+            assertEq(m.lastTickLocalMs, before.lastTickLocalMs);
+        }
     }
 
     /// @dev I2: the mirror seq never decreases under any order of Plays and heartbeats.

@@ -138,13 +138,16 @@ contract WhistleFeed is Ownable2Step, Pausable {
 
     /// @notice Posts a Play. Increments the match's play number by exactly one.
     /// @dev Status is derived from `kind`. Goals never decrease, except that `VAR_DECISION` may remove exactly one goal.
+    ///      FULL_TIME and ABANDONED are final bet stops: posting either with `open = true` reverts `OpenMismatch`
+    ///      instead of being corrected, so a publisher bug is visible rather than hidden. Heartbeats carry `open` but not
+    ///      status, so this is what keeps a relay that lost the final Play closed.
     /// @param matchId Listed match.
     /// @param kind Kind of Play. `LISTED` is reserved for `listMatch`.
     /// @param team 0 none, 1 home, 2 away.
     /// @param homeGoals Home goals after this Play.
     /// @param awayGoals Away goals after this Play.
     /// @param minute Match minute.
-    /// @param open True for bet start, false for bet stop.
+    /// @param open True for bet start, false for bet stop. Must be false for FULL_TIME and ABANDONED.
     /// @param publisherTsMs Publisher time in Unix ms; strictly increasing and within `maxDriftMs` of chain time.
     /// @param sourceRef keccak256 of the source event id.
     function postPlay(
@@ -164,6 +167,7 @@ contract WhistleFeed is Ownable2Step, Pausable {
         if (status == MatchStatus.FINISHED || status == MatchStatus.ABANDONED) revert MatchClosed(matchId);
         if (kind == PlayKind.LISTED) revert BadKind(kind);
         if (team > TEAM_AWAY) revert BadTeam(team);
+        if (open && (kind == PlayKind.FULL_TIME || kind == PlayKind.ABANDONED)) revert OpenMismatch(matchId);
         _checkScore(kind, m.homeGoals, m.awayGoals, homeGoals, awayGoals);
         _advanceClock(publisherTsMs);
 

@@ -104,7 +104,7 @@ contract DeployScriptsTest is Test {
         vm.chainId(1301);
         MarketsDeployer.Destination memory d = new DeployDestination().run();
 
-        assertEq(d.clock.nowMs(), block.timestamp * 1000);
+        assertEq(d.clock.nowMs(), block.timestamp * 1000 + 999);
         assertGt(address(BlockClock(address(d.clock))).code.length, 0);
         assertEq(d.vault.symbol(), "whUSDC-U");
         assertEq(d.vault.name(), "Whistle House USDC (Unichain Sepolia)");
@@ -140,7 +140,7 @@ contract DeployScriptsTest is Test {
         assertEq(d.vault.totalAssets(), 250e6);
         assertEq(d.controlVault.totalAssets(), 250e6);
         assertEq(address(d.relay._SERVICE_PROVIDER()), address(0xBEEF));
-        assertEq(d.clock.nowMs(), block.timestamp * 1000);
+        assertEq(d.clock.nowMs(), block.timestamp * 1000 + 999);
         assertEq(usdc.balanceOf(DEFAULT_SENDER), 1_000_000e6 - 500e6);
     }
 
