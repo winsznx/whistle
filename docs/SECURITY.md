@@ -52,7 +52,7 @@ Local run on 5 December 2026 with Slither 0.11.5 and the same config, after `for
 
 | Impact | Detector | Count | Where | Disposition |
 |---|---|---|---|---|
-| Medium | `arsia-anti-patterns` | 2 | `BaseClock`, `IBaseTime` ("hardcoded basefee floor") | False positive. Neither file reads `block.basefee` or sets a fee: `BaseClock` only reads `timestampMillisPart()` from the BaseTime predeploy. Not yet excluded in `slither.config.json`, so with `fail-on: medium` the CI Slither job fails if 0.11.6 reports it too. Fix: add `arsia-anti-patterns` to `detectors_to_exclude` with this note. |
+| Medium | `arsia-anti-patterns` | 2 | `BaseClock`, `IBaseTime` ("hardcoded basefee floor") | False positive. Neither file reads `block.basefee` or sets a fee: `BaseClock` only reads `timestampMillisPart()` from the BaseTime predeploy. Excluded in `contracts/slither.config.json` (`detectors_to_exclude`) for this reason. |
 | Low | `calls-loop` | 8 | Market queue and settlement loops calling `RELAY.isClear` and `RELAY.nowMs`; `WhistleReactive._fanOut` calling the system contract | Accepted. The callee is the immutable relay or the Reactive system contract, loops are bounded by `maxItems`, a gas reserve, or at most 4 relays. |
 | Low | `reentrancy-benign` | 1 | `WhistleBook.claim` (vault `release` and `payout` before the transfer) | Accepted. `claim` is `nonReentrant`, bet states are written before any call, and the vault is the immutable bound vault. |
 | Low | `reentrancy-events` | 1 | `WhistleReactive._fanOut` (`Forwarded` after `requestCallbackV_1_0`) | Accepted. The callee is the system contract; event order after the request is intended. |

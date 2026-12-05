@@ -11,6 +11,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/local-env.sh"
 readonly LOCAL_DEPLOYMENTS="${WHISTLE_REPO_ROOT}/deployments/local.json"
 readonly ENV_FILE="${WHISTLE_LOCAL_DIR}/local.env"
 readonly LOCAL_REACTIVE_FUNDING_WEI="1000000000000000000"
+# Real chains mine on an interval. Automine would put every transaction in its own block and hide
+# delivery latency, heartbeat ages and clock drift, so the harness mines one block per second.
+readonly LOCAL_WALLET_USDC="10000000000"
+readonly LOCAL_BLOCK_TIME_S="${WHISTLE_LOCAL_BLOCK_TIME:-1}"
 
 die() {
   echo "local-up: $*" >&2
@@ -51,6 +55,7 @@ start_anvil() {
     --mnemonic "${WHISTLE_LOCAL_MNEMONIC}" \
     --accounts 10 \
     --balance 10000 \
+    --block-time "${LOCAL_BLOCK_TIME_S}" \
     >"$(local_log_file "anvil-${name}")" 2>&1 &
   echo "$!" >"$(local_pid_file "anvil-${name}")"
   wait_for_rpc "${url}" "${chain_id}"
@@ -122,13 +127,14 @@ run_forge_script() {
   ) >>"$(local_log_file deploy)" 2>&1 || die "${script} failed, see $(local_log_file deploy)"
 }
 
-# Lasna's system contract does not exist on Anvil. The unit-test stub records subscriptions and
-# callback requests as events, which the harness reads before delivering to the relays.
-etch_system_contract() {
-  local artifact="${WHISTLE_REPO_ROOT}/contracts/out/SystemContractStub.sol/SystemContractStub.json" code
-  [[ -f "${artifact}" ]] || die "missing ${artifact#"${WHISTLE_REPO_ROOT}"/} after forge build"
-  code="$(jq -r '.deployedBytecode.object' "${artifact}")"
-  cast rpc --rpc-url "$(local_rpc_url 8546)" anvil_setCode "$(local_address 5318007 system)" "${code}" >/dev/null
+# Lasna's system contract does not exist on Anvil. The harness owns the stand-in: it records subscriptions and
+# callback requests as the events its delivery process reads. It must be in place before WhistleReactive subscribes.
+install_harness_stubs() {
+  (
+    cd "${WHISTLE_REPO_ROOT}"
+    HARNESS_LASNA_RPC="$(local_rpc_url 8546)" HARNESS_BASE_RPC="$(local_rpc_url 8547)" \
+      pnpm --filter @whistle/harness cli stubs
+  ) >>"$(local_log_file deploy)" 2>&1 || die "installing the harness stubs failed, see $(local_log_file deploy)"
 }
 
 # Deployment order of PRD 13.7: feed, reactive contract, destinations (relay and markets), then wiring.
@@ -144,7 +150,7 @@ deploy_contracts() {
   seed_deployments
   (cd "${WHISTLE_REPO_ROOT}/contracts" && forge build) >>"$(local_log_file deploy)" 2>&1 \
     || die "forge build failed, see $(local_log_file deploy)"
-  etch_system_contract
+  install_harness_stubs
 
   run_forge_script DeployFeed.s.sol "${unichain}"
   run_forge_script DeployReactive.s.sol "${lasna}" "REACTIVE_FUNDING=${LOCAL_REACTIVE_FUNDING_WEI}"
@@ -164,6 +170,23 @@ deploy_contracts() {
   echo "contracts deployed: ${LOCAL_DEPLOYMENTS#"${WHISTLE_REPO_ROOT}"/}"
 }
 
+# On testnets the bot and guided-run wallets take Circle USDC from the faucet. Locally they get MockUSDC:
+# BOTS_MNEMONIC indices 0 honest, 1 courtside, 2 maker, and index 5 the guided-run wallet.
+fund_wallets() {
+  local chain_id port usdc index address
+  for chain_id in 1301 84532; do
+    [[ "${chain_id}" == 1301 ]] && port=8545 || port=8547
+    usdc="$(local_address "${chain_id}" usdc)"
+    for index in 0 1 2 5; do
+      address="$(cast wallet address --mnemonic "${WHISTLE_LOCAL_MNEMONIC}" --mnemonic-index "${index}")"
+      cast send --rpc-url "$(local_rpc_url "${port}")" --private-key "$(derive_key 6)" \
+        "${usdc}" "mint(address,uint256)" "${address}" "${LOCAL_WALLET_USDC}" >>"$(local_log_file deploy)" 2>&1 \
+        || die "minting MockUSDC to ${address} on ${chain_id} failed, see $(local_log_file deploy)"
+    done
+  done
+  echo "wallets funded: bots and guided-run wallet hold MockUSDC on 1301 and 84532"
+}
+
 start_harness() {
   [[ -f "${WHISTLE_REPO_ROOT}/services/harness/package.json" ]] || die "missing services/harness"
   (
@@ -172,7 +195,7 @@ start_harness() {
     source "${ENV_FILE}"
     set +a
     cd "${WHISTLE_REPO_ROOT}"
-    exec pnpm --filter @whistle/harness start
+    exec pnpm --filter @whistle/harness cli deliver --manifest "${LOCAL_DEPLOYMENTS}"
   ) >"$(local_log_file harness)" 2>&1 &
   echo "$!" >"$(local_pid_file harness)"
   sleep 2
@@ -205,6 +228,7 @@ main() {
 
   write_env_file
   deploy_contracts
+  fund_wallets
   start_harness
 
   cat <<EOF

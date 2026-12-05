@@ -45,6 +45,13 @@ export interface CallbackDelivery {
   error: string | null;
 }
 
+interface CallbackRequest {
+  chainId: bigint;
+  recipient: Address;
+  gasLimit: bigint;
+  payload: Hex;
+}
+
 export interface DeliveryRecord {
   originChainId: number;
   originTx: Hex;
@@ -102,6 +109,7 @@ export class DeliveryHarness {
   private readonly cursors = new Map<number, bigint>();
   private subs: Subscription[] = [];
   private subsCursor = -1n;
+  private readonly impersonated = new Set<string>();
 
   constructor(private readonly opts: DeliveryOptions) {
     this.lasna = createPublicClient({ transport: http(opts.lasnaRpc), cacheTime: 0, pollingInterval: POLL_MS });
@@ -132,10 +140,14 @@ export class DeliveryHarness {
     this.subsCursor = head;
   }
 
-  /** One pass: every new origin log since the last pass is delivered. */
+  /**
+   * One pass: every new origin log since the last pass is delivered. Work is batched per pass so throughput does not
+   * depend on block time: all `react()` calls are sent in log order and mined together, then every callback is sent in
+   * the same order (one impersonated sender per chain keeps nonce order) and mined together.
+   */
   async step(): Promise<DeliveryRecord[]> {
     await this.refreshSubscriptions();
-    const records: DeliveryRecord[] = [];
+    const pending: Array<{ chainId: number; reactive: Address; log: Log }> = [];
     for (const [chainId, client] of this.origins) {
       const head = await client.getBlockNumber();
       const from = (this.cursors.get(chainId) ?? -1n) + 1n;
@@ -143,15 +155,37 @@ export class DeliveryHarness {
       const logs = await client.getLogs({ fromBlock: from, toBlock: head });
       this.cursors.set(chainId, head);
       for (const log of logs) {
-        for (const sub of this.subs.filter((s) => matches(s, chainId, log))) {
-          records.push(await this.deliver(chainId, sub.reactive, log));
-        }
+        for (const sub of this.subs.filter((s) => matches(s, chainId, log))) pending.push({ chainId, reactive: sub.reactive, log });
       }
     }
+    if (pending.length === 0) return [];
+
+    const records: DeliveryRecord[] = [];
+    for (const p of pending) records.push(await this.sendReact(p.chainId, p.reactive, p.log));
+    const requests = await Promise.all(records.map((r) => this.callbackRequests(r)));
+
+    const settling: Promise<void>[] = [];
+    for (const [i, record] of records.entries()) {
+      for (const req of requests[i] ?? []) {
+        const { delivery, settled } = await this.sendCallback(record.reactive, req);
+        record.callbacks.push(delivery);
+        settling.push(settled);
+      }
+    }
+    await Promise.all(settling);
     return records;
   }
 
-  private async deliver(chainId: number, reactive: Address, log: Log): Promise<DeliveryRecord> {
+  private async impersonate(url: string, address: Address): Promise<void> {
+    const key = `${url}:${address}`;
+    if (this.impersonated.has(key)) return;
+    const tester = createTestClient({ mode: "anvil", transport: http(url) });
+    await tester.impersonateAccount({ address });
+    await tester.setBalance({ address, value: 10n ** 22n });
+    this.impersonated.add(key);
+  }
+
+  private async sendReact(chainId: number, reactive: Address, log: Log): Promise<DeliveryRecord> {
     const record: DeliveryRecord = {
       originChainId: chainId,
       originTx: log.transactionHash ?? "0x",
@@ -162,8 +196,7 @@ export class DeliveryHarness {
       callbacks: [],
     };
     const topic = (i: number): bigint => (log.topics[i] ? BigInt(log.topics[i]) : 0n);
-    const tester = createTestClient({ mode: "anvil", transport: http(this.opts.lasnaRpc) });
-    await tester.impersonateAccount({ address: SYSTEM_CONTRACT });
+    await this.impersonate(this.opts.lasnaRpc, SYSTEM_CONTRACT);
     const system = createWalletClient({ account: SYSTEM_CONTRACT, transport: http(this.opts.lasnaRpc) });
     try {
       record.reactTx = await system.writeContract({
@@ -191,47 +224,51 @@ export class DeliveryHarness {
       });
     } catch (err) {
       this.opts.log.warn({ err: String(err), reactive }, "react() send failed");
-      return record;
     }
+    return record;
+  }
+
+  private async callbackRequests(record: DeliveryRecord): Promise<CallbackRequest[]> {
+    if (!record.reactTx) return [];
     const receipt = await this.lasna.waitForTransactionReceipt({ hash: record.reactTx });
     record.reactOk = receipt.status === "success";
     if (!record.reactOk) {
       this.opts.log.warn({ tx: record.reactTx }, "react() reverted");
-      return record;
+      return [];
     }
-    const requests = parseEventLogs({ abi: systemStubAbi, logs: receipt.logs, eventName: "CallbackRequested" }).filter(
-      (ev) => getAddress(ev.address) === getAddress(SYSTEM_CONTRACT) && getAddress(ev.args.reactive) === getAddress(reactive),
-    );
-    for (const req of requests) record.callbacks.push(await this.callback(reactive, req.args));
-    return record;
+    return parseEventLogs({ abi: systemStubAbi, logs: receipt.logs, eventName: "CallbackRequested" })
+      .filter((ev) => getAddress(ev.address) === getAddress(SYSTEM_CONTRACT) && getAddress(ev.args.reactive) === getAddress(record.reactive))
+      .map((ev) => ev.args);
   }
 
-  private async callback(
-    reactive: Address,
-    req: { chainId: bigint; recipient: Address; gasLimit: bigint; payload: Hex },
-  ): Promise<CallbackDelivery> {
+  private async sendCallback(reactive: Address, req: CallbackRequest): Promise<{ delivery: CallbackDelivery; settled: Promise<void> }> {
     const chainId = Number(req.chainId);
-    const out: CallbackDelivery = { chainId, recipient: req.recipient, gasLimit: req.gasLimit, tx: null, ok: false, error: null };
+    const delivery: CallbackDelivery = { chainId, recipient: req.recipient, gasLimit: req.gasLimit, tx: null, ok: false, error: null };
+    const fail = (error: string): { delivery: CallbackDelivery; settled: Promise<void> } => {
+      delivery.error = error;
+      this.opts.log.warn({ chainId, recipient: req.recipient, tx: delivery.tx, error }, "callback failed");
+      return { delivery, settled: Promise.resolve() };
+    };
     const url = this.destinations.get(chainId);
     const proxy = this.opts.proxies[chainId];
-    if (!url || !proxy) {
-      out.error = `no destination chain ${chainId} configured`;
-      return out;
-    }
-    const tester = createTestClient({ mode: "anvil", transport: http(url) });
-    await tester.impersonateAccount({ address: proxy });
-    await tester.setBalance({ address: proxy, value: 10n ** 22n });
-    const wallet = createWalletClient({ account: proxy, transport: http(url) });
-    const client = createPublicClient({ transport: http(url), cacheTime: 0, pollingInterval: POLL_MS });
+    if (!url || !proxy) return fail(`no destination chain ${chainId} configured`);
     try {
-      out.tx = await wallet.sendTransaction({ chain: null, to: req.recipient, data: withSender(req.payload, reactive), gas: req.gasLimit });
-      const receipt = await client.waitForTransactionReceipt({ hash: out.tx });
-      out.ok = receipt.status === "success";
-      if (!out.ok) out.error = "callback reverted (CallbackFailure on a real proxy)";
+      await this.impersonate(url, proxy);
+      const wallet = createWalletClient({ account: proxy, transport: http(url) });
+      delivery.tx = await wallet.sendTransaction({ chain: null, to: req.recipient, data: withSender(req.payload, reactive), gas: req.gasLimit });
     } catch (err) {
-      out.error = String(err);
+      return fail(String(err));
     }
-    if (!out.ok) this.opts.log.warn({ chainId, recipient: req.recipient, tx: out.tx, error: out.error }, "callback failed");
-    return out;
+    const client = createPublicClient({ transport: http(url), cacheTime: 0, pollingInterval: POLL_MS });
+    const settled = client
+      .waitForTransactionReceipt({ hash: delivery.tx })
+      .then((receipt) => {
+        delivery.ok = receipt.status === "success";
+        if (!delivery.ok) fail("callback reverted (CallbackFailure on a real proxy)");
+      })
+      .catch((err: unknown) => {
+        fail(String(err));
+      });
+    return { delivery, settled };
   }
 }
