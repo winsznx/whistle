@@ -1,0 +1,123 @@
+# Whistle backend on the shared VPS. Run from the repo root:
+#   docker compose -f ops/docker-compose.yml up -d --build
+# No host ports are published. The shared Caddy reaches the API as whistle-api:8080 on compose_default.
+
+name: whistle
+
+x-node-service: &node-service
+  env_file: ../.env
+  restart: unless-stopped
+  init: true
+  networks: [whistle]
+  volumes:
+    - whistle-data:/data
+    # Directory mount, so an rsync of testnet.json (write and rename) is visible after a restart.
+    - ../deployments:/app/deployments:ro
+    - ../data:/app/data:ro
+  logging: &logging
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+x-node-env: &node-env
+  NODE_ENV: production
+  DATABASE_PATH: /data/whistle.sqlite
+  DEPLOYMENTS_PATH: /app/deployments/testnet.json
+  PUBLISHER_INTERNAL_URL: http://whistle-publisher:8788
+  TRUTH_WS_URL: ws://whistle-publisher:8787/truth
+  # Set by scripts/deploy-vps.sh so runs record the deployed commit (the image has no .git).
+  GIT_COMMIT: ${GIT_COMMIT:-}
+
+services:
+  whistle-api:
+    <<: *node-service
+    container_name: whistle-api
+    image: whistle/api:latest
+    build:
+      context: ..
+      target: api
+    mem_limit: 160m
+    environment:
+      <<: *node-env
+      API_PORT: "8080"
+      NODE_OPTIONS: --max-old-space-size=96
+    networks: [whistle, caddy]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/v1/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  whistle-publisher:
+    <<: *node-service
+    container_name: whistle-publisher
+    image: whistle/publisher:latest
+    build:
+      context: ..
+      target: publisher
+    mem_limit: 192m
+    environment:
+      <<: *node-env
+      NODE_OPTIONS: --max-old-space-size=128
+      # Reachable by the api and bots containers on the whistle network; no host port is published.
+      PUBLISHER_BIND_HOST: 0.0.0.0
+      DATA_DIR: /app/data
+
+  whistle-recorder:
+    <<: *node-service
+    container_name: whistle-recorder
+    image: whistle/recorder:latest
+    build:
+      context: ..
+      target: recorder
+    mem_limit: 192m
+    environment:
+      <<: *node-env
+      NODE_OPTIONS: --max-old-space-size=128
+
+  whistle-bots:
+    <<: *node-service
+    container_name: whistle-bots
+    image: whistle/bots:latest
+    build:
+      context: ..
+      target: bots
+    mem_limit: 160m
+    depends_on: [whistle-publisher]
+    environment:
+      <<: *node-env
+      NODE_OPTIONS: --max-old-space-size=96
+
+  # Nightly online backup of the SQLite file (sqlite3 .backup is safe under WAL with live writers).
+  whistle-backup:
+    container_name: whistle-backup
+    image: whistle/backup:latest
+    build:
+      context: ..
+      target: backup
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    mem_limit: 32m
+    network_mode: none
+    environment:
+      DATABASE_PATH: /data/whistle.sqlite
+      BACKUP_DIR: /backups
+      BACKUP_AT_UTC: "03:30"
+      BACKUP_KEEP_DAYS: "7"
+    volumes:
+      - whistle-data:/data
+      - ../backups:/backups
+    logging: *logging
+
+volumes:
+  whistle-data:
+    name: whistle-data
+
+networks:
+  whistle: {}
+  caddy:
+    name: compose_default
+    external: true

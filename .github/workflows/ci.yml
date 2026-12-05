@@ -1,0 +1,150 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FOUNDRY_VERSION: v1.7.1
+  NODE_VERSION: "22"
+  # Public endpoints, used only by fork tests. CI holds no secrets.
+  BASE_SEPOLIA_RPC: https://sepolia.base.org
+  UNICHAIN_SEPOLIA_RPC: https://sepolia.unichain.org
+  LASNA_RPC: https://lasna-rpc.rnk.dev/
+
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1.9.2
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+      - run: forge --version
+      - run: forge fmt --check
+      - run: forge build --sizes
+      - run: forge lint
+      - run: forge test -vvv
+      # WhistleRelay compiles only with via-IR (foundry.toml compilation_restrictions); coverage turns the
+      # optimizer off, so it needs --ir-minimum to compile at all.
+      - run: forge coverage --report summary --ir-minimum --no-match-path "test/fork/**" --no-match-coverage "^(test|script)/"
+      - run: ../scripts/gas-snapshot.sh --check
+
+  slither:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1.9.2
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+      - name: Build with build info for Slither
+        working-directory: contracts
+        run: forge build --build-info --skip "./test/**" "./script/**"
+      - uses: crytic/slither-action@v0.4.2
+        with:
+          target: contracts
+          slither-config: contracts/slither.config.json
+          slither-version: "0.11.6"
+          ignore-compile: true
+          fail-on: medium
+
+  ts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --prod --audit-level high
+      - run: pnpm -r lint
+      - run: pnpm -r typecheck
+      - run: pnpm -r test
+
+  web:
+    runs-on: ubuntu-24.04
+    env:
+      NEXT_PUBLIC_API_URL: http://localhost:8080/v1
+      NEXT_PUBLIC_BASE_SEPOLIA_RPC: https://sepolia.base.org
+      NEXT_PUBLIC_UNICHAIN_SEPOLIA_RPC: https://sepolia.unichain.org
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @whistle/web build
+
+  e2e:
+    runs-on: ubuntu-24.04
+    needs: [contracts, ts]
+    env:
+      NEXT_PUBLIC_API_URL: http://localhost:8080/v1
+      NEXT_PUBLIC_UNICHAIN_SEPOLIA_RPC: http://127.0.0.1:8545
+      NEXT_PUBLIC_BASE_SEPOLIA_RPC: http://127.0.0.1:8547
+      NEXT_PUBLIC_LASNA_RPC: http://127.0.0.1:8546
+      DEPLOYMENTS_PATH: deployments/local.json
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1.9.2
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Start Anvil x3, deploy contracts, start harness
+        run: bash scripts/local-up.sh
+      - run: pnpm --filter @whistle/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @whistle/web test:e2e
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7
+      - name: Local stack logs
+        if: failure()
+        run: tail -n 200 "${RUNNER_TEMP}"/whistle-local/*.log || true
+      - name: Stop local stack
+        if: always()
+        run: bash scripts/local-down.sh
+
+  secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_VERSION: "8.30.1"
+          GITLEAKS_CONFIG: .gitleaks.toml
+          GITLEAKS_ENABLE_COMMENTS: "false"

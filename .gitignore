@@ -34,3 +34,5 @@ dist/
 .vercel
 .DS_Store
 *.tsbuildinfo
+deployments/local.json
+backups/

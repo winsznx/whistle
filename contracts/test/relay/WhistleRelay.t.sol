@@ -6,6 +6,7 @@ import { AbstractCallback } from "@reactive/src/base/AbstractCallback.sol";
 import { AbstractPayer } from "@reactive/src/base/AbstractPayer.sol";
 import { IPayable } from "@reactive/src/interfaces/IPayable.sol";
 import { Test, Vm } from "forge-std/Test.sol";
+import { VmSafe } from "forge-std/Vm.sol";
 
 import { IClock } from "../../src/interfaces/IClock.sol";
 import { IWhistleMarket } from "../../src/interfaces/IWhistleMarket.sol";
@@ -363,6 +364,8 @@ contract WhistleRelayTest is Test {
     }
 
     function test_OnTick_EightBurningMarketsEightMatchesNeverRevertTheCallback() public {
+        // Coverage builds are unoptimised, so the realistic 1.5M callback budget no longer fits eight capped calls.
+        vm.skip(vm.isContext(VmSafe.ForgeContext.Coverage));
         for (uint256 i; i < 8; ++i) {
             _register().setMode(MockMarket.Mode.BURN_GAS);
         }

@@ -1,0 +1,38 @@
+# Secrets and planning
+.env
+.env.*
+!.env.example
+*.keystore
+internal
+planning
+notes
+
+# VCS, CI, editor
+.git
+.github
+.vscode
+.idea
+.DS_Store
+
+# Dependencies and build output
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+.vercel
+
+# Not needed in the backend images
+contracts
+apps/*/*
+!apps/*/package.json
+apps/web/.next
+docs
+data/raw
+backups
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.mp4
+*.mov
+*.webm
+*.mkv

@@ -1,0 +1,10 @@
+{
+  "filter_paths": "(^|/)(lib|test|script)/",
+  "exclude_dependencies": true,
+  "exclude_informational": false,
+  "exclude_optimization": false,
+  "detectors_to_exclude": "",
+  "compile_force_framework": "foundry",
+  "foundry_out_directory": "out",
+  "fail_on": "medium"
+}

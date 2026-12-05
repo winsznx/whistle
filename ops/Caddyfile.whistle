@@ -1,0 +1,6 @@
+whistle-api.158.220.85.120.sslip.io {
+	encode gzip
+	reverse_proxy whistle-api:8080 {
+		flush_interval -1
+	}
+}
