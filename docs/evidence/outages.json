@@ -1,1 +1,29 @@
-[]
+[
+  {
+    "id": "publisher_stopped-1796500390764",
+    "kind": "publisher_stopped",
+    "label": "Publisher stopped",
+    "chainId": null,
+    "fromMs": 1796500390764,
+    "toMs": 1796500568431,
+    "notes": "fail-closed test: bet 0x0e70224fc38c97f5570a352e8e638df3bc01c0b3a32d6dea1f52f2a8673ad367 queued, then publisher stopped"
+  },
+  {
+    "id": "publisher_stopped-1796500700662",
+    "kind": "publisher_stopped",
+    "label": "Publisher stopped",
+    "chainId": null,
+    "fromMs": 1796500700662,
+    "toMs": 1796500735931,
+    "notes": "fail-closed test: bet 0x7002209e627afb7bfaf8d0a5180c71836eb15587266f56c7f6e5529a4d7f6e81 queued, then publisher stopped"
+  },
+  {
+    "id": "publisher_stopped-1796501355505",
+    "kind": "publisher_stopped",
+    "label": "Publisher stopped",
+    "chainId": null,
+    "fromMs": 1796501362000,
+    "toMs": 1796501394626,
+    "notes": "fail-closed test: publisher container stopped at 20:09:22 UTC mid-match (start is the logged stop time). The Unichain guided bet queued 3.3 s earlier never matched and was refunded by timeout; a new bet during the outage was refused (PriceStale)."
+  }
+]

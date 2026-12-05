@@ -13,26 +13,26 @@ Live app: [whistle-ruby-one.vercel.app](https://whistle-ruby-one.vercel.app) · 
 <!-- /evidence:live-links -->
 
 <!-- evidence:latency -->
-N = 30 Plays and 296 heartbeats forwarded. Testnet, 2026-12-05 19:00:19 UTC to 2026-12-05 19:28:18 UTC, contracts at `aa764fe818f4`. Bet delay W = 3,000 ms, clock allowance S = 500 ms, modelled feed lag L = 1,500 ms, heartbeat every 1,000 ms.
+N = 62 Plays and 470 heartbeats forwarded. Testnet, 2026-12-05 19:00:19 UTC to 2026-12-05 21:05:18 UTC, contracts at `8aef247510fc`. Bet delay W = 3,000 ms, clock allowance S = 500 ms, modelled feed lag L = 1,500 ms, heartbeat every 1,000 ms.
 
 | From the feed to the market (block time to block time, ms) | Event | N | p50 | p95 | p99 | max | missing |
 |---|---|---|---|---|---|---|---|
-| Unichain feed → Base Sepolia market | Play | 30 | 1,400 | 1,800 | 2,000 | 2,000 | 0 |
-| Unichain feed → Base Sepolia market | Heartbeat | 296 | 1,400 | 1,800 | 2,000 | 2,000 | 0 |
-| Unichain feed → Unichain Sepolia market | Play | 30 | 2,000 | 3,000 | 3,000 | 3,000 | 0 |
-| Unichain feed → Unichain Sepolia market | Heartbeat | 296 | 2,000 | 3,000 | 3,000 | 3,000 | 0 |
+| Unichain feed → Base Sepolia market | Play | 62 | 1,400 | 1,800 | 2,000 | 2,000 | 0 |
+| Unichain feed → Base Sepolia market | Heartbeat | 470 | 1,400 | 1,800 | 2,000 | 2,200 | 0 |
+| Unichain feed → Unichain Sepolia market | Play | 62 | 2,000 | 3,000 | 3,000 | 3,000 | 0 |
+| Unichain feed → Unichain Sepolia market | Heartbeat | 470 | 2,000 | 3,000 | 3,000 | 3,000 | 0 |
 <!-- /evidence:latency -->
 
 <!-- evidence:snipes -->
-N = 29 snipe attempts, settled bets only in PnL (USDC).
+N = 44 snipe attempts, settled bets only in PnL (USDC).
 
 | Courtside bot, same matches | snipes | voided | matched | pending | bot PnL | house or maker PnL |
 |---|---|---|---|---|---|---|
-| Whistle book (Base Sepolia) | 6 | 6 | 0 | 0 | 0.00 | 0.00 |
-| Whistle book (Unichain Sepolia) | 6 | 6 | 0 | 0 | 0.00 | 0.00 |
-| Whistle exchange (Base Sepolia) | 5 | 5 | 0 | 0 | 0.00 | 0.00 |
-| Control book, no bet delay (Base Sepolia) | 6 | 0 | 6 | 0 | +14.87 | -14.87 |
-| Control book, no bet delay (Unichain Sepolia) | 6 | 0 | 6 | 0 | +14.87 | -14.87 |
+| Whistle book (Base Sepolia) | 9 | 9 | 0 | 0 | 0.00 | 0.00 |
+| Whistle book (Unichain Sepolia) | 9 | 9 | 0 | 0 | 0.00 | 0.00 |
+| Whistle exchange (Base Sepolia) | 8 | 8 | 0 | 0 | 0.00 | 0.00 |
+| Control book, no bet delay (Base Sepolia) | 9 | 2 | 7 | 0 | +14.93 | -14.93 |
+| Control book, no bet delay (Unichain Sepolia) | 9 | 2 | 7 | 0 | +14.93 | -14.93 |
 <!-- /evidence:snipes -->
 
 Judging alone, with no wallet? [JUDGES.md](JUDGES.md) walks the whole loop on the live site in two minutes.
@@ -104,7 +104,7 @@ Sequences for a matched bet, a voided bet and the fail-closed path are in [docs/
 An honest bettor waits one bet delay plus one Reactive loop: `wait ≈ W + S + (feed block → reactive tx → destination callback)`. At Omni's ~1 s blocks with instant finality that loop fits inside the delays live venues already use. Remove Reactive and the Base Sepolia market never learns a score posted on Unichain Sepolia, so no bet can ever match.
 
 <!-- evidence:omni -->
-Testnet, 2026-12-05 19:00:19 UTC to 2026-12-05 19:28:18 UTC, contracts at `aa764fe818f4`. Bet delay W = 3,000 ms, clock allowance S = 500 ms, modelled feed lag L = 1,500 ms, heartbeat every 1,000 ms.
+Testnet, 2026-12-05 19:00:19 UTC to 2026-12-05 21:05:18 UTC, contracts at `8aef247510fc`. Bet delay W = 3,000 ms, clock allowance S = 500 ms, modelled feed lag L = 1,500 ms, heartbeat every 1,000 ms.
 
 | Honest bettor wait, queued to matched (ms) | N | p50 | p95 | p99 | max |
 |---|---|---|---|---|---|
@@ -114,14 +114,14 @@ Testnet, 2026-12-05 19:00:19 UTC to 2026-12-05 19:28:18 UTC, contracts at `aa764
 
 | Bet stop, true event to market closed (ms) | N | p50 | p95 | p99 | max |
 |---|---|---|---|---|---|
-| True event to bet stop on Base Sepolia | 6 | 3,539 | 4,950 | 4,950 | 4,950 |
-| True event to bet stop on Unichain Sepolia | 6 | 4,339 | 5,350 | 5,350 | 5,350 |
+| True event to bet stop on Base Sepolia | 9 | 3,929 | 4,975 | 4,975 | 4,975 |
+| True event to bet stop on Unichain Sepolia | 9 | 4,457 | 5,375 | 5,375 | 5,375 |
 
 | Same loop at ~7 s Reactive blocks (modelled, not measured) | Omni, measured p50 | Legacy, modelled |
 |---|---|---|
 | Feed → Base Sepolia relay | 1,400 | 4,400 |
 | Honest bettor wait (Base Sepolia) | n/a | n/a |
-| Bet stop (Base Sepolia) | 3,539 | 6,539 |
+| Bet stop (Base Sepolia) | 3,929 | 6,929 |
 
 Model: legacy = measured p50 + (B_legacy - B_omni) / 2, with B_legacy = 7000 ms and B_omni = 1000 ms.
 <!-- /evidence:omni -->
@@ -156,6 +156,8 @@ All testnet. Explorer links open Uniscan, Basescan and Reactscan.
 | Unichain Sepolia | Circle testnet USDC | [`0x31d0220469e10c4E71834a79b1f276d740d3768F`](https://sepolia.uniscan.xyz/address/0x31d0220469e10c4E71834a79b1f276d740d3768F) |
 <!-- /evidence:contracts -->
 
+Every deployed contract is verified with an exact source match on [Sourcify](https://sourcify.dev): the feed, reactive contract, both relays, both clocks, both books, both control books, all four vaults and both exchanges. The verified source shows on Reactscan for Lasna ([WhistleReactive](https://lasna.reactscan.net/address/0x19502Bc1499375bFaEBDE4eb585b02173E71882B)) and on Blockscout for [Base Sepolia](https://base-sepolia.blockscout.com/address/0x222cd4F43a07A9D2B233172516827a9c5A084554?tab=contract) and [Unichain Sepolia](https://unichain-sepolia.blockscout.com/address/0x6ceCe1f7cf2Cc920a87F5b99fe02F85EC2733f05?tab=contract).
+
 | Contract | What it does |
 |---|---|
 | [`WhistleFeed`](contracts/src/feed/WhistleFeed.sol) | Source of truth. Lists matches, posts Plays (each one increments `seq`) and heartbeats for up to 8 matches. Rejects publisher clocks that go backwards or drift more than `maxDriftMs` from chain time. |
@@ -185,7 +187,7 @@ One Play, from the feed transaction to both relays.
 The full tables (hop latency, bet stop latency, honest wait, snipes per market, fail-closed tests, the legacy model and every miss) are in [docs/EVIDENCE.md](docs/EVIDENCE.md) and on the live site's Proof page. Every transaction is in [docs/TRANSACTIONS.md](docs/TRANSACTIONS.md).
 
 <!-- evidence:proof -->
-Generated 2026-12-05 19:34:24 UTC from 6 runs: 30 Plays and 296 heartbeats forwarded, 41 bets and takes, 0 fail-closed tests.
+Generated 2026-12-05 21:07:14 UTC from 12 runs: 62 Plays and 470 heartbeats forwarded, 71 bets and takes, 3 fail-closed tests.
 
 No misses recorded in these runs.
 <!-- /evidence:proof -->

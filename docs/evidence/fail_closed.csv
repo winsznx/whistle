@@ -1,1 +1,4 @@
 id,kind,label,chain_id,from_ms,to_ms,queued_during,matched_during,timeout_refunds,recovery_ms
+publisher_stopped-1796500390764,publisher_stopped,Publisher stopped,,1796500390764,1796500568431,3,0,0,8569
+publisher_stopped-1796500700662,publisher_stopped,Publisher stopped,,1796500700662,1796500735931,0,0,0,7269
+publisher_stopped-1796501355505,publisher_stopped,Publisher stopped,,1796501362000,1796501394626,0,0,1,8374
