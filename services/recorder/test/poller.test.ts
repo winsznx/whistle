@@ -16,7 +16,7 @@ function tickAt(block: number, label: string, blockHash?: `0x${string}`): RawLog
   );
 }
 
-function poller(rpc: FakeChainRpc, received: RawLog[][], opts: { deployBlock?: number; savedCursor?: number | null; maxRange?: number } = {}) {
+function poller(rpc: FakeChainRpc, received: RawLog[][], opts: { deployBlock?: number; savedCursor?: number | null; maxRange?: number; headLagBlocks?: number } = {}) {
   const cursors: number[] = [];
   const p = new LogPoller({
     rpc,
@@ -24,6 +24,7 @@ function poller(rpc: FakeChainRpc, received: RawLog[][], opts: { deployBlock?: n
     intervalMs: 250,
     reorgDepth: 5,
     maxRange: opts.maxRange ?? 500,
+    ...(opts.headLagBlocks === undefined ? {} : { headLagBlocks: opts.headLagBlocks }),
     deployBlock: opts.deployBlock ?? 0,
     savedCursor: opts.savedCursor ?? null,
     onLogs: async (logs) => {
@@ -37,6 +38,25 @@ function poller(rpc: FakeChainRpc, received: RawLog[][], opts: { deployBlock?: n
 }
 
 describe("LogPoller", () => {
+  it("stays headLagBlocks behind the reported head so a lagging RPC node never sees a range past its head", async () => {
+    // #given
+    const rpc = new FakeChainRpc(1301);
+    rpc.head = 1_000;
+    rpc.logs = [tickAt(997, "a"), tickAt(999, "b")];
+    const received: RawLog[][] = [];
+    const { p, cursors } = poller(rpc, received, { deployBlock: 990, headLagBlocks: 2 });
+
+    // #when
+    await p.pollOnce();
+
+    // #then
+    expect({ calls: rpc.getLogsCalls, cursor: cursors.at(-1), logs: received.flat().length }).toEqual({
+      calls: [{ from: 990, to: 998 }],
+      cursor: 998,
+      logs: 1,
+    });
+  });
+
   it("starts at the deploy block and walks to the head in bounded ranges", async () => {
     // #given
     const rpc = new FakeChainRpc(1301);

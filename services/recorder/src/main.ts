@@ -18,6 +18,7 @@ const MISS_CHECK_MS = 5_000;
 const CURSOR_SAVE_MS = 2_000;
 const DEPLOYMENTS_RECHECK_MS = 30_000;
 const RESTORE_WINDOW_MS = 10 * 60_000;
+const LIVE_HEAD_LAG_BLOCKS = 2;
 
 interface ChainSetup {
   chainId: number;
@@ -25,6 +26,8 @@ interface ChainSetup {
   intervalMs: number;
   reorgDepth: number;
   hasMsTimestamps: boolean;
+  /** Largest eth_getLogs block range the public RPC accepts; Base Sepolia answers HTTP 413 above about 250 blocks. */
+  maxRange: number;
 }
 
 function chainSetups(config: RecorderConfig): ChainSetup[] {
@@ -35,6 +38,7 @@ function chainSetups(config: RecorderConfig): ChainSetup[] {
       intervalMs: config.RECORDER_BASE_POLL_MS,
       reorgDepth: 20,
       hasMsTimestamps: true,
+      maxRange: Math.min(config.RECORDER_MAX_RANGE, 200),
     },
     {
       chainId: CHAIN.unichainSepolia,
@@ -42,6 +46,7 @@ function chainSetups(config: RecorderConfig): ChainSetup[] {
       intervalMs: config.RECORDER_OTHER_POLL_MS,
       reorgDepth: 5,
       hasMsTimestamps: false,
+      maxRange: config.RECORDER_MAX_RANGE,
     },
     {
       chainId: CHAIN.lasna,
@@ -49,6 +54,7 @@ function chainSetups(config: RecorderConfig): ChainSetup[] {
       intervalMs: config.RECORDER_OTHER_POLL_MS,
       reorgDepth: 5,
       hasMsTimestamps: false,
+      maxRange: config.RECORDER_MAX_RANGE,
     },
   ];
 }
@@ -130,7 +136,8 @@ class RecorderRuntime {
         addresses,
         intervalMs: s.intervalMs,
         reorgDepth: s.reorgDepth,
-        maxRange: this.config.RECORDER_MAX_RANGE,
+        maxRange: s.maxRange,
+        headLagBlocks: LIVE_HEAD_LAG_BLOCKS,
         deployBlock: deployBlockFor(this.deployments, s.chainId),
         savedCursor: this.store.loadCursor(s.chainId),
         onLogs: (logs, seenMs) => recorder.handleLogs(s.chainId, logs, seenMs),

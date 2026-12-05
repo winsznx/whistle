@@ -11,6 +11,12 @@ export interface PollerOptions {
   /** Blocks re-read on every poll so a reorg within this depth is corrected. */
   reorgDepth: number;
   maxRange: number;
+  /**
+   * Blocks to stay behind the reported head. Public RPCs behind load balancers report a head that the node answering
+   * eth_getLogs may not have yet ("block range extends beyond current head block" on Unichain Sepolia). Recorded times
+   * are block timestamps, so the lag changes no measured figure.
+   */
+  headLagBlocks?: number;
   deployBlock: number;
   savedCursor: number | null;
   onLogs: (logs: RawLog[], seenMs: number) => Promise<void>;
@@ -82,7 +88,7 @@ export class LogPoller {
   async pollOnce(): Promise<void> {
     const now = this.opts.now ?? Date.now;
     const { rpc, reorgDepth, maxRange, deployBlock } = this.opts;
-    const head = await rpc.blockNumber();
+    const head = (await rpc.blockNumber()) - (this.opts.headLagBlocks ?? 0);
     const polledAtMs = now();
     if (this.cursor === null) {
       this.cursor = deployBlock > 0 ? deployBlock - 1 : Math.max(0, head - reorgDepth);
