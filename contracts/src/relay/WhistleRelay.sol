@@ -34,6 +34,9 @@ contract WhistleRelay is IWhistleRelay, AbstractCallback, Ownable2Step {
     address[] public markets;
     mapping(address market => bool) public isMarket;
     mapping(uint32 matchId => Mirror) internal _mirror;
+    /// @notice Play number of the last Play applied per match. A heartbeat can move the mirror's seq past it when a
+    ///         Play is lost; the Play for that seq is still applied when it, or a repost of it, arrives.
+    mapping(uint32 matchId => uint32) public playSeqOf;
     uint64 public lastAnyTickLocalMs;
 
     event PlayMirrored(
@@ -81,7 +84,9 @@ contract WhistleRelay is IWhistleRelay, AbstractCallback, Ownable2Step {
         marketCallGas = 300_000;
     }
 
-    /// @notice Mirrors a Play. Older or equal play numbers are ignored; a newer one is written and sent to every market.
+    /// @notice Mirrors a Play and sends it to every market. A Play older than the mirror, or one already applied, is
+    ///         ignored. A Play whose number the mirror only adopted from a heartbeat is still applied, so a lost Play
+    ///         (or the feed's `repostFinalPlay`) still delivers its status and score.
     /// @param rvm Reactive contract address injected by the callback proxy.
     /// @param matchId Feed match id.
     /// @param seq Play number after this Play.
@@ -109,10 +114,11 @@ contract WhistleRelay is IWhistleRelay, AbstractCallback, Ownable2Step {
         uint256 /* originBlock */
     ) external onlyServiceProvider onlyCallbackSender(rvm) {
         Mirror storage m = _mirror[matchId];
-        if (seq <= m.seq) {
+        if (seq < m.seq || seq <= playSeqOf[matchId]) {
             emit StaleIgnored(matchId, m.seq, seq, originTxHash);
             return;
         }
+        playSeqOf[matchId] = seq;
 
         uint64 localMs = CLOCK.nowMs();
         m.seq = seq;

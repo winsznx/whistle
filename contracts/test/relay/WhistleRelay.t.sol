@@ -194,10 +194,29 @@ contract WhistleRelayTest is Test {
         assertEq(uint8(m.status), uint8(MatchStatus.LIVE));
         assertEq(m.homeGoals, 0);
         assertEq(m.lastPlayPublisherMs, T0);
+    }
+
+    function test_OnPlay_AppliesLatePlayForSeqAdoptedFromTick() public {
+        _play(MATCH, 2, PlayKind.KICK_OFF, true, MatchStatus.LIVE, 0, 0, T0);
+        _tick(T0 + 100, _ticks1(MATCH, 3, false));
+
+        vm.expectEmit(true, true, false, false, address(relay));
+        emit PlayMirrored(MATCH, 3, PlayKind.FULL_TIME, false, MatchStatus.FINISHED, 2, 1, T0 + 200, 0, TX);
+        _play(MATCH, 3, PlayKind.FULL_TIME, false, MatchStatus.FINISHED, 2, 1, T0 + 200);
+
+        IWhistleRelay.Mirror memory m = relay.mirror(MATCH);
+        assertEq(m.seq, 3);
+        assertEq(uint8(m.status), uint8(MatchStatus.FINISHED));
+        assertEq(m.homeGoals, 2);
+        assertEq(relay.playSeqOf(MATCH), 3);
+    }
+
+    function test_OnPlay_IgnoresRepeatOfAnAppliedPlay() public {
+        _play(MATCH, 3, PlayKind.FULL_TIME, false, MatchStatus.FINISHED, 2, 1, T0);
 
         vm.expectEmit(true, false, false, true, address(relay));
-        emit StaleIgnored(MATCH, 4, 4, TX);
-        _play(MATCH, 4, PlayKind.GOAL, false, MatchStatus.LIVE, 1, 0, T0 + 50);
+        emit StaleIgnored(MATCH, 3, 3, TX);
+        _play(MATCH, 3, PlayKind.FULL_TIME, false, MatchStatus.FINISHED, 2, 1, T0 + 100);
     }
 
     function test_OnTick_SetsLastAnyTickEvenWhenAllEntriesAreStale() public {

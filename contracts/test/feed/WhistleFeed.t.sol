@@ -167,6 +167,44 @@ contract WhistleFeedTest is Test {
         assertEq(uint8(feed.matchState(MATCH).status), uint8(MatchStatus.FINISHED));
     }
 
+    function test_RepostFinalPlay_EmitsFinalPlayWithSameSeq() public {
+        _list(MATCH);
+        _kickOff(MATCH);
+        _play(MATCH, PlayKind.GOAL, 1, 1, 0, false);
+        uint64 ftAt = _nextTs();
+        bytes32 ftRef = keccak256("ft");
+        vm.prank(publisher);
+        feed.postPlay(MATCH, PlayKind.FULL_TIME, 0, 1, 0, 94, false, ftAt, ftRef);
+
+        uint64 at = _nextTs();
+        vm.expectEmit(true, true, false, true, address(feed));
+        emit Play(MATCH, 4, PlayKind.FULL_TIME, 0, 1, 0, 94, false, MatchStatus.FINISHED, at, ftRef);
+        vm.expectEmit(true, true, false, true, address(feed));
+        emit WhistleFeed.PlayReposted(MATCH, 4, at);
+        vm.prank(publisher);
+        feed.repostFinalPlay(MATCH, at);
+
+        assertEq(feed.matchState(MATCH).seq, 4);
+        assertEq(feed.lastPublisherTsMs(), at);
+    }
+
+    function test_RevertWhen_RepostFinalPlayOnLiveMatch() public {
+        _list(MATCH);
+        _kickOff(MATCH);
+        uint64 at = _nextTs();
+        vm.prank(publisher);
+        vm.expectRevert(abi.encodeWithSelector(WhistleFeed.NotFinal.selector, MATCH));
+        feed.repostFinalPlay(MATCH, at);
+    }
+
+    function test_RevertWhen_RepostFinalPlayCallerNotPublisher() public {
+        _list(MATCH);
+        _play(MATCH, PlayKind.ABANDONED, 0, 0, 0, false);
+        uint64 at = _nextTs();
+        vm.expectRevert(WhistleFeed.NotPublisher.selector);
+        feed.repostFinalPlay(MATCH, at);
+    }
+
     function test_PostPlay_AbandonedSetsStatus() public {
         _list(MATCH);
         _play(MATCH, PlayKind.ABANDONED, 0, 0, 0, false);

@@ -23,6 +23,12 @@ contract WhistleFeed is Ownable2Step, Pausable {
         uint64 lastPublisherTsMs;
     }
 
+    struct FinalPlay {
+        PlayKind kind;
+        uint8 team;
+        bytes32 sourceRef;
+    }
+
     /// @notice Most match entries a single heartbeat may carry.
     uint256 public constant MAX_TICKS = 8;
     uint64 public constant MIN_MAX_DRIFT_MS = 500;
@@ -38,6 +44,8 @@ contract WhistleFeed is Ownable2Step, Pausable {
     /// @notice Publisher timestamp of the last accepted call, across all matches. Strictly increasing.
     uint64 public lastPublisherTsMs;
     mapping(uint32 matchId => MatchState) public matches;
+    /// @notice Kind, team and source of the final Play (FULL_TIME or ABANDONED), kept so it can be re-posted.
+    mapping(uint32 matchId => FinalPlay) public finalPlay;
 
     event PublisherSet(address indexed publisher);
     event MaxDriftMsSet(uint64 maxDriftMs);
@@ -58,8 +66,11 @@ contract WhistleFeed is Ownable2Step, Pausable {
         bytes32 sourceRef
     );
     event Tick(uint64 publisherTsMs, MatchTick[] ticks);
+    /// @notice The final Play of a finished match was emitted again with its original play number.
+    event PlayReposted(uint32 indexed matchId, uint32 indexed seq, uint64 publisherTsMs);
 
     error NotPublisher();
+    error NotFinal(uint32 matchId);
     error ZeroAddress();
     error UnknownMatch(uint32 matchId);
     error MatchExists(uint32 matchId);
@@ -167,7 +178,42 @@ contract WhistleFeed is Ownable2Step, Pausable {
         m.minute = minute;
         m.lastPublisherTsMs = publisherTsMs;
 
+        if (status == MatchStatus.FINISHED || status == MatchStatus.ABANDONED) {
+            finalPlay[matchId] = FinalPlay({ kind: kind, team: team, sourceRef: sourceRef });
+        }
+
         emit Play(matchId, seq, kind, team, homeGoals, awayGoals, minute, open, status, publisherTsMs, sourceRef);
+    }
+
+    /// @notice Emits the final Play of a finished or abandoned match again, with its original play number.
+    /// @dev Status reaches relays only through a Play, and heartbeats carry no status. If the callback carrying
+    ///      FULL_TIME or ABANDONED is lost, a relay never learns the result and matched bets cannot settle. A relay
+    ///      applies a Play whose play number it only adopted from a heartbeat, so re-posting recovers it; relays that
+    ///      already applied it ignore the repost.
+    /// @param matchId A match in FINISHED or ABANDONED status.
+    /// @param publisherTsMs Publisher time in Unix ms; strictly increasing and within `maxDriftMs` of chain time.
+    function repostFinalPlay(uint32 matchId, uint64 publisherTsMs) external onlyPublisher whenNotPaused {
+        MatchState storage m = matches[matchId];
+        MatchStatus status = m.status;
+        if (status != MatchStatus.FINISHED && status != MatchStatus.ABANDONED) revert NotFinal(matchId);
+        _advanceClock(publisherTsMs);
+        m.lastPublisherTsMs = publisherTsMs;
+
+        FinalPlay memory f = finalPlay[matchId];
+        emit Play(
+            matchId,
+            m.seq,
+            f.kind,
+            f.team,
+            m.homeGoals,
+            m.awayGoals,
+            m.minute,
+            m.open,
+            status,
+            publisherTsMs,
+            f.sourceRef
+        );
+        emit PlayReposted(matchId, m.seq, publisherTsMs);
     }
 
     /// @notice Posts one heartbeat for up to `MAX_TICKS` matches.
