@@ -1,0 +1,16 @@
+table,row,kind,n,p50_ms,p95_ms,p99_ms,max_ms,missing
+hop_latency,feed_to_reactive,play,30,-1000,0,0,0,0
+hop_latency,reactive_to_relay_base,play,30,2200,2600,2800,2800,0
+hop_latency,reactive_to_relay_unichain,play,30,3000,3000,4000,4000,0
+hop_latency,feed_to_relay_base,play,30,1400,1800,2000,2000,0
+hop_latency,feed_to_relay_unichain,play,30,2000,3000,3000,3000,0
+hop_latency,feed_to_reactive,tick,296,-1000,0,0,0,0
+hop_latency,reactive_to_relay_base,tick,296,2200,2600,2600,2800,0
+hop_latency,reactive_to_relay_unichain,tick,296,3000,3000,4000,4000,0
+hop_latency,feed_to_relay_base,tick,296,1400,1800,2000,2000,0
+hop_latency,feed_to_relay_unichain,tick,296,2000,3000,3000,3000,0
+bet_stop,84532,play,6,3539,4950,4950,4950,
+bet_stop,1301,play,6,4339,5350,5350,5350,
+honest_wait,84532,bet,0,,,,,
+honest_wait,1301,bet,0,,,,,
+honest_wait,all,bet,0,,,,,

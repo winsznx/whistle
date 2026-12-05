@@ -195,10 +195,24 @@ WHISTLE_LIVE_URL=<live app URL> WHISTLE_VIDEO_URL=<YouTube URL> node --experimen
 ## Addresses in use
 
 <!-- evidence:contracts -->
-Whistle contracts: not deployed yet. The forge scripts record every address in `deployments/testnet.json`.
-
 | Chain | Contract | Address |
 |---|---|---|
+| Unichain Sepolia | WhistleFeed | [`0x19502Bc1499375bFaEBDE4eb585b02173E71882B`](https://sepolia.uniscan.xyz/address/0x19502Bc1499375bFaEBDE4eb585b02173E71882B) |
+| Reactive Lasna | WhistleReactive | [`0x19502Bc1499375bFaEBDE4eb585b02173E71882B`](https://lasna.reactscan.net/address/0x19502Bc1499375bFaEBDE4eb585b02173E71882B) |
+| Base Sepolia | WhistleRelay | [`0xa3d43AF4fECC6ef95fE2871a8C7a0e4e873108CC`](https://sepolia.basescan.org/address/0xa3d43AF4fECC6ef95fE2871a8C7a0e4e873108CC) |
+| Base Sepolia | BaseClock | [`0x19502Bc1499375bFaEBDE4eb585b02173E71882B`](https://sepolia.basescan.org/address/0x19502Bc1499375bFaEBDE4eb585b02173E71882B) |
+| Base Sepolia | WhistleBook | [`0x222cd4F43a07A9D2B233172516827a9c5A084554`](https://sepolia.basescan.org/address/0x222cd4F43a07A9D2B233172516827a9c5A084554) |
+| Base Sepolia | LiquidityVault (house) | [`0x3A3B32e612e29A5dca2252166b6344C51229cCb3`](https://sepolia.basescan.org/address/0x3A3B32e612e29A5dca2252166b6344C51229cCb3) |
+| Base Sepolia | WhistleExchange | [`0xDFa20aeE3fb6724b8D8E122a8ad69083220322e5`](https://sepolia.basescan.org/address/0xDFa20aeE3fb6724b8D8E122a8ad69083220322e5) |
+| Base Sepolia | Control book, no bet delay | [`0xf3c80A94a252b9CEeD2553004F87e029492F3fd9`](https://sepolia.basescan.org/address/0xf3c80A94a252b9CEeD2553004F87e029492F3fd9) |
+| Base Sepolia | Control vault | [`0xA147e18b3f2c5cC294924e128acF6b137e73E1B3`](https://sepolia.basescan.org/address/0xA147e18b3f2c5cC294924e128acF6b137e73E1B3) |
+| Unichain Sepolia | WhistleRelay | [`0x3A3B32e612e29A5dca2252166b6344C51229cCb3`](https://sepolia.uniscan.xyz/address/0x3A3B32e612e29A5dca2252166b6344C51229cCb3) |
+| Unichain Sepolia | BlockClock | [`0xa3d43AF4fECC6ef95fE2871a8C7a0e4e873108CC`](https://sepolia.uniscan.xyz/address/0xa3d43AF4fECC6ef95fE2871a8C7a0e4e873108CC) |
+| Unichain Sepolia | WhistleBook | [`0x6ceCe1f7cf2Cc920a87F5b99fe02F85EC2733f05`](https://sepolia.uniscan.xyz/address/0x6ceCe1f7cf2Cc920a87F5b99fe02F85EC2733f05) |
+| Unichain Sepolia | LiquidityVault (house) | [`0x222cd4F43a07A9D2B233172516827a9c5A084554`](https://sepolia.uniscan.xyz/address/0x222cd4F43a07A9D2B233172516827a9c5A084554) |
+| Unichain Sepolia | WhistleExchange | [`0xe79235e20ACa6b5045d01655Db903Cb8486aac11`](https://sepolia.uniscan.xyz/address/0xe79235e20ACa6b5045d01655Db903Cb8486aac11) |
+| Unichain Sepolia | Control book, no bet delay | [`0x221e3F6F8f4D2d6bDfc663FdB686B707135Cf3aa`](https://sepolia.uniscan.xyz/address/0x221e3F6F8f4D2d6bDfc663FdB686B707135Cf3aa) |
+| Unichain Sepolia | Control vault | [`0xf3c80A94a252b9CEeD2553004F87e029492F3fd9`](https://sepolia.uniscan.xyz/address/0xf3c80A94a252b9CEeD2553004F87e029492F3fd9) |
 | Reactive Lasna | Reactive system contract | [`0x8888888888888888888888888888888888888888`](https://lasna.reactscan.net/address/0x8888888888888888888888888888888888888888) |
 | Base Sepolia | Reactive callback proxy | [`0x476F44b11F5C942c58f4c8E3d0300E5710743585`](https://sepolia.basescan.org/address/0x476F44b11F5C942c58f4c8E3d0300E5710743585) |
 | Unichain Sepolia | Reactive callback proxy | [`0x775c9B990ADe401060B78D0e98684eEf8d2466C1`](https://sepolia.uniscan.xyz/address/0x775c9B990ADe401060B78D0e98684eEf8d2466C1) |

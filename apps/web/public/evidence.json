@@ -1,0 +1,352 @@
+{
+  "generatedMs": 1796499264538,
+  "commit": "aa764fe818f4",
+  "empty": false,
+  "emptyMessage": null,
+  "conditions": {
+    "runIds": [
+      "run-1f6c7d84-2533-46d4-b25f-ba1899dbe4c8",
+      "run-5bec1444-43e3-41c7-91c9-2423879c1a07",
+      "run-ffa0cabf-2aa3-4065-a31f-6d6990a6caba",
+      "run-2bf82b9f-4cf5-4f23-a6f1-8b49c2557e2c",
+      "run-d11053b7-0442-4a61-bca6-12b783f846e7",
+      "run-ad1b69c2-f045-4e89-93f9-fadfd4fd9d08"
+    ],
+    "dateRange": {
+      "fromMs": 1796497219000,
+      "toMs": 1796498898000
+    },
+    "chains": [
+      "Reactive Lasna",
+      "Base Sepolia",
+      "Unichain Sepolia"
+    ],
+    "commit": "aa764fe818f4",
+    "params": {
+      "betDelayMs": [
+        3000
+      ],
+      "skewMs": [
+        500
+      ],
+      "feedLagMs": [
+        1500
+      ],
+      "tickIntervalMs": [
+        1000
+      ]
+    }
+  },
+  "totals": {
+    "runs": 6,
+    "playsForwarded": 30,
+    "heartbeatsForwarded": 296,
+    "bets": 41
+  },
+  "hopLatency": {
+    "title": "From the feed to each market",
+    "n": 326,
+    "rows": [
+      {
+        "id": "feed_to_reactive",
+        "label": "Feed (Unichain Sepolia) to reactive contract (Lasna)",
+        "kind": "play",
+        "n": 30,
+        "p50": -1000,
+        "p95": 0,
+        "p99": 0,
+        "max": 0,
+        "missing": 0,
+        "precision": "1 s: both ends are whole-second block times, each value is within 1 s either way, no net bias"
+      },
+      {
+        "id": "reactive_to_relay_base",
+        "label": "Reactive contract to Base Sepolia relay",
+        "kind": "play",
+        "n": 30,
+        "p50": 2200,
+        "p95": 2600,
+        "p99": 2800,
+        "max": 2800,
+        "missing": 0,
+        "precision": "1 s: start is a whole-second block time, so values read 0 to 1 s high"
+      },
+      {
+        "id": "reactive_to_relay_unichain",
+        "label": "Reactive contract to Unichain Sepolia relay",
+        "kind": "play",
+        "n": 30,
+        "p50": 3000,
+        "p95": 3000,
+        "p99": 4000,
+        "max": 4000,
+        "missing": 0,
+        "precision": "1 s: both ends are whole-second block times, each value is within 1 s either way, no net bias"
+      },
+      {
+        "id": "feed_to_relay_base",
+        "label": "Feed to Base Sepolia relay (full loop)",
+        "kind": "play",
+        "n": 30,
+        "p50": 1400,
+        "p95": 1800,
+        "p99": 2000,
+        "max": 2000,
+        "missing": 0,
+        "precision": "1 s: start is a whole-second block time, so values read 0 to 1 s high"
+      },
+      {
+        "id": "feed_to_relay_unichain",
+        "label": "Feed to Unichain Sepolia relay (full loop)",
+        "kind": "play",
+        "n": 30,
+        "p50": 2000,
+        "p95": 3000,
+        "p99": 3000,
+        "max": 3000,
+        "missing": 0,
+        "precision": "1 s: both ends are whole-second block times, each value is within 1 s either way, no net bias"
+      },
+      {
+        "id": "feed_to_reactive",
+        "label": "Feed (Unichain Sepolia) to reactive contract (Lasna)",
+        "kind": "tick",
+        "n": 296,
+        "p50": -1000,
+        "p95": 0,
+        "p99": 0,
+        "max": 0,
+        "missing": 0,
+        "precision": "1 s: both ends are whole-second block times, each value is within 1 s either way, no net bias"
+      },
+      {
+        "id": "reactive_to_relay_base",
+        "label": "Reactive contract to Base Sepolia relay",
+        "kind": "tick",
+        "n": 296,
+        "p50": 2200,
+        "p95": 2600,
+        "p99": 2600,
+        "max": 2800,
+        "missing": 0,
+        "precision": "1 s: start is a whole-second block time, so values read 0 to 1 s high"
+      },
+      {
+        "id": "reactive_to_relay_unichain",
+        "label": "Reactive contract to Unichain Sepolia relay",
+        "kind": "tick",
+        "n": 296,
+        "p50": 3000,
+        "p95": 3000,
+        "p99": 4000,
+        "max": 4000,
+        "missing": 0,
+        "precision": "1 s: both ends are whole-second block times, each value is within 1 s either way, no net bias"
+      },
+      {
+        "id": "feed_to_relay_base",
+        "label": "Feed to Base Sepolia relay (full loop)",
+        "kind": "tick",
+        "n": 296,
+        "p50": 1400,
+        "p95": 1800,
+        "p99": 2000,
+        "max": 2000,
+        "missing": 0,
+        "precision": "1 s: start is a whole-second block time, so values read 0 to 1 s high"
+      },
+      {
+        "id": "feed_to_relay_unichain",
+        "label": "Feed to Unichain Sepolia relay (full loop)",
+        "kind": "tick",
+        "n": 296,
+        "p50": 2000,
+        "p95": 3000,
+        "p99": 3000,
+        "max": 3000,
+        "missing": 0,
+        "precision": "1 s: both ends are whole-second block times, each value is within 1 s either way, no net bias"
+      }
+    ],
+    "note": null
+  },
+  "betStop": {
+    "title": "Bet stop latency: true event to market closed",
+    "n": 12,
+    "rows": [
+      {
+        "chainId": 84532,
+        "label": "True event to bet stop on Base Sepolia",
+        "n": 6,
+        "p50": 3539,
+        "p95": 4950,
+        "p99": 4950,
+        "max": 4950,
+        "precision": "1 ms"
+      },
+      {
+        "chainId": 1301,
+        "label": "True event to bet stop on Unichain Sepolia",
+        "n": 6,
+        "p50": 4339,
+        "p95": 5350,
+        "p99": 5350,
+        "max": 5350,
+        "precision": "1 s: end is a whole-second block time, so values read 0 to 1 s low"
+      }
+    ],
+    "note": null
+  },
+  "honestWait": {
+    "title": "Honest bettor wait: queued to matched",
+    "n": 0,
+    "rows": [
+      {
+        "chainId": 84532,
+        "label": "Base Sepolia",
+        "bets": 0,
+        "pending": 0,
+        "voided": {},
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      },
+      {
+        "chainId": 1301,
+        "label": "Unichain Sepolia",
+        "bets": 0,
+        "pending": 0,
+        "voided": {},
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      },
+      {
+        "chainId": null,
+        "label": "All chains",
+        "bets": 0,
+        "pending": 0,
+        "voided": {},
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    ],
+    "note": null
+  },
+  "snipes": {
+    "title": "Courtside bot vs Whistle and the control market",
+    "n": 29,
+    "rows": [
+      {
+        "market": "whistle_book_base",
+        "label": "Whistle book (Base Sepolia)",
+        "chainId": 84532,
+        "isControl": false,
+        "attempted": 6,
+        "rejected": 0,
+        "voided": 6,
+        "matched": 0,
+        "pending": 0,
+        "botPnl": "0",
+        "housePnl": "0"
+      },
+      {
+        "market": "whistle_book_unichain",
+        "label": "Whistle book (Unichain Sepolia)",
+        "chainId": 1301,
+        "isControl": false,
+        "attempted": 6,
+        "rejected": 0,
+        "voided": 6,
+        "matched": 0,
+        "pending": 0,
+        "botPnl": "0",
+        "housePnl": "0"
+      },
+      {
+        "market": "whistle_exchange_base",
+        "label": "Whistle exchange (Base Sepolia)",
+        "chainId": 84532,
+        "isControl": false,
+        "attempted": 5,
+        "rejected": 0,
+        "voided": 5,
+        "matched": 0,
+        "pending": 0,
+        "botPnl": "0",
+        "housePnl": "0"
+      },
+      {
+        "market": "control_book_base",
+        "label": "Control book, no bet delay (Base Sepolia)",
+        "chainId": 84532,
+        "isControl": true,
+        "attempted": 6,
+        "rejected": 0,
+        "voided": 0,
+        "matched": 6,
+        "pending": 0,
+        "botPnl": "14873400",
+        "housePnl": "-14873400"
+      },
+      {
+        "market": "control_book_unichain",
+        "label": "Control book, no bet delay (Unichain Sepolia)",
+        "chainId": 1301,
+        "isControl": true,
+        "attempted": 6,
+        "rejected": 0,
+        "voided": 0,
+        "matched": 6,
+        "pending": 0,
+        "botPnl": "14873400",
+        "housePnl": "-14873400"
+      }
+    ],
+    "note": null
+  },
+  "failClosed": {
+    "title": "Fail-closed tests",
+    "n": 0,
+    "rows": [],
+    "note": "No fail-closed tests recorded yet."
+  },
+  "legacyModel": {
+    "title": "Same loop at legacy ~7 s Reactive blocks (modelled, not measured)",
+    "n": 1,
+    "rows": [
+      {
+        "label": "modelled, not measured",
+        "formula": "legacy = measured p50 + (B_legacy - B_omni) / 2, with B_legacy = 7000 ms and B_omni = 1000 ms",
+        "assumptions": [
+          "Only the Reactive block time changes; feed inclusion, callback inclusion, W, S and the tick interval stay as measured.",
+          "A feed log waits on average half a Reactive block before its react() is included.",
+          "Base Sepolia figures are used as the reference chain.",
+          "The measured full loop starts at a whole-second Unichain Sepolia block time and ends at a ms Base Sepolia block time, so it reads 0 to 1 s high."
+        ],
+        "reactiveBlockMsOmni": 1000,
+        "reactiveBlockMsLegacy": 7000,
+        "honestWaitMeasuredMs": null,
+        "honestWaitLegacyMs": null,
+        "betStopMeasuredMs": 3539,
+        "betStopLegacyMs": 6539,
+        "loopMeasuredMs": 1400,
+        "loopLegacyMs": 4400
+      }
+    ],
+    "note": null
+  },
+  "misses": {
+    "title": "What we got wrong",
+    "n": 0,
+    "rows": [],
+    "note": "No misses recorded in these runs."
+  }
+}

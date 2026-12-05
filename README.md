@@ -9,15 +9,30 @@ When a goal goes in, whoever sees it first can bet at the old price. Live sports
 A score feed on Unichain Sepolia posts every change in play and a heartbeat every second. A reactive contract on Reactive Network forwards both to markets on Base Sepolia and Unichain Sepolia. Your bet waits out a short bet delay and is matched only if a heartbeat proves play didn't change. If it did, your bet is voided and your stake comes back. If the heartbeats stop, nothing is matched. Whistle fails closed.
 
 <!-- evidence:live-links -->
-Live app: link added after the web deploy · Video (2 min): link added after upload · Every transaction: [docs/TRANSACTIONS.md](docs/TRANSACTIONS.md)
+Live app: [whistle-ruby-one.vercel.app](https://whistle-ruby-one.vercel.app) · Video (2 min): link added after upload · Every transaction: [docs/TRANSACTIONS.md](docs/TRANSACTIONS.md)
 <!-- /evidence:live-links -->
 
 <!-- evidence:latency -->
-Not measured yet. Filled from the recorded testnet runs by `pnpm evidence build` and `node --experimental-strip-types scripts/fill-docs.ts`.
+N = 30 Plays and 296 heartbeats forwarded. Testnet, 2026-12-05 19:00:19 UTC to 2026-12-05 19:28:18 UTC, contracts at `aa764fe818f4`. Bet delay W = 3,000 ms, clock allowance S = 500 ms, modelled feed lag L = 1,500 ms, heartbeat every 1,000 ms.
+
+| From the feed to the market (block time to block time, ms) | Event | N | p50 | p95 | p99 | max | missing |
+|---|---|---|---|---|---|---|---|
+| Unichain feed → Base Sepolia market | Play | 30 | 1,400 | 1,800 | 2,000 | 2,000 | 0 |
+| Unichain feed → Base Sepolia market | Heartbeat | 296 | 1,400 | 1,800 | 2,000 | 2,000 | 0 |
+| Unichain feed → Unichain Sepolia market | Play | 30 | 2,000 | 3,000 | 3,000 | 3,000 | 0 |
+| Unichain feed → Unichain Sepolia market | Heartbeat | 296 | 2,000 | 3,000 | 3,000 | 3,000 | 0 |
 <!-- /evidence:latency -->
 
 <!-- evidence:snipes -->
-Not measured yet. Filled from the recorded testnet runs by `pnpm evidence build` and `node --experimental-strip-types scripts/fill-docs.ts`.
+N = 29 snipe attempts, settled bets only in PnL (USDC).
+
+| Courtside bot, same matches | snipes | voided | matched | pending | bot PnL | house or maker PnL |
+|---|---|---|---|---|---|---|
+| Whistle book (Base Sepolia) | 6 | 6 | 0 | 0 | 0.00 | 0.00 |
+| Whistle book (Unichain Sepolia) | 6 | 6 | 0 | 0 | 0.00 | 0.00 |
+| Whistle exchange (Base Sepolia) | 5 | 5 | 0 | 0 | 0.00 | 0.00 |
+| Control book, no bet delay (Base Sepolia) | 6 | 0 | 6 | 0 | +14.87 | -14.87 |
+| Control book, no bet delay (Unichain Sepolia) | 6 | 0 | 6 | 0 | +14.87 | -14.87 |
 <!-- /evidence:snipes -->
 
 Judging alone, with no wallet? [JUDGES.md](JUDGES.md) walks the whole loop on the live site in two minutes.
@@ -89,7 +104,26 @@ Sequences for a matched bet, a voided bet and the fail-closed path are in [docs/
 An honest bettor waits one bet delay plus one Reactive loop: `wait ≈ W + S + (feed block → reactive tx → destination callback)`. At Omni's ~1 s blocks with instant finality that loop fits inside the delays live venues already use. Remove Reactive and the Base Sepolia market never learns a score posted on Unichain Sepolia, so no bet can ever match.
 
 <!-- evidence:omni -->
-Not measured yet. Filled from the recorded testnet runs by `pnpm evidence build` and `node --experimental-strip-types scripts/fill-docs.ts`.
+Testnet, 2026-12-05 19:00:19 UTC to 2026-12-05 19:28:18 UTC, contracts at `aa764fe818f4`. Bet delay W = 3,000 ms, clock allowance S = 500 ms, modelled feed lag L = 1,500 ms, heartbeat every 1,000 ms.
+
+| Honest bettor wait, queued to matched (ms) | N | p50 | p95 | p99 | max |
+|---|---|---|---|---|---|
+| Base Sepolia | 0 | n/a | n/a | n/a | n/a |
+| Unichain Sepolia | 0 | n/a | n/a | n/a | n/a |
+| All chains | 0 | n/a | n/a | n/a | n/a |
+
+| Bet stop, true event to market closed (ms) | N | p50 | p95 | p99 | max |
+|---|---|---|---|---|---|
+| True event to bet stop on Base Sepolia | 6 | 3,539 | 4,950 | 4,950 | 4,950 |
+| True event to bet stop on Unichain Sepolia | 6 | 4,339 | 5,350 | 5,350 | 5,350 |
+
+| Same loop at ~7 s Reactive blocks (modelled, not measured) | Omni, measured p50 | Legacy, modelled |
+|---|---|---|
+| Feed → Base Sepolia relay | 1,400 | 4,400 |
+| Honest bettor wait (Base Sepolia) | n/a | n/a |
+| Bet stop (Base Sepolia) | 3,539 | 6,539 |
+
+Model: legacy = measured p50 + (B_legacy - B_omni) / 2, with B_legacy = 7000 ms and B_omni = 1000 ms.
 <!-- /evidence:omni -->
 
 ## Contracts and addresses
@@ -97,10 +131,24 @@ Not measured yet. Filled from the recorded testnet runs by `pnpm evidence build`
 All testnet. Explorer links open Uniscan, Basescan and Reactscan.
 
 <!-- evidence:contracts -->
-Whistle contracts: not deployed yet. The forge scripts record every address in `deployments/testnet.json`.
-
 | Chain | Contract | Address |
 |---|---|---|
+| Unichain Sepolia | WhistleFeed | [`0x19502Bc1499375bFaEBDE4eb585b02173E71882B`](https://sepolia.uniscan.xyz/address/0x19502Bc1499375bFaEBDE4eb585b02173E71882B) |
+| Reactive Lasna | WhistleReactive | [`0x19502Bc1499375bFaEBDE4eb585b02173E71882B`](https://lasna.reactscan.net/address/0x19502Bc1499375bFaEBDE4eb585b02173E71882B) |
+| Base Sepolia | WhistleRelay | [`0xa3d43AF4fECC6ef95fE2871a8C7a0e4e873108CC`](https://sepolia.basescan.org/address/0xa3d43AF4fECC6ef95fE2871a8C7a0e4e873108CC) |
+| Base Sepolia | BaseClock | [`0x19502Bc1499375bFaEBDE4eb585b02173E71882B`](https://sepolia.basescan.org/address/0x19502Bc1499375bFaEBDE4eb585b02173E71882B) |
+| Base Sepolia | WhistleBook | [`0x222cd4F43a07A9D2B233172516827a9c5A084554`](https://sepolia.basescan.org/address/0x222cd4F43a07A9D2B233172516827a9c5A084554) |
+| Base Sepolia | LiquidityVault (house) | [`0x3A3B32e612e29A5dca2252166b6344C51229cCb3`](https://sepolia.basescan.org/address/0x3A3B32e612e29A5dca2252166b6344C51229cCb3) |
+| Base Sepolia | WhistleExchange | [`0xDFa20aeE3fb6724b8D8E122a8ad69083220322e5`](https://sepolia.basescan.org/address/0xDFa20aeE3fb6724b8D8E122a8ad69083220322e5) |
+| Base Sepolia | Control book, no bet delay | [`0xf3c80A94a252b9CEeD2553004F87e029492F3fd9`](https://sepolia.basescan.org/address/0xf3c80A94a252b9CEeD2553004F87e029492F3fd9) |
+| Base Sepolia | Control vault | [`0xA147e18b3f2c5cC294924e128acF6b137e73E1B3`](https://sepolia.basescan.org/address/0xA147e18b3f2c5cC294924e128acF6b137e73E1B3) |
+| Unichain Sepolia | WhistleRelay | [`0x3A3B32e612e29A5dca2252166b6344C51229cCb3`](https://sepolia.uniscan.xyz/address/0x3A3B32e612e29A5dca2252166b6344C51229cCb3) |
+| Unichain Sepolia | BlockClock | [`0xa3d43AF4fECC6ef95fE2871a8C7a0e4e873108CC`](https://sepolia.uniscan.xyz/address/0xa3d43AF4fECC6ef95fE2871a8C7a0e4e873108CC) |
+| Unichain Sepolia | WhistleBook | [`0x6ceCe1f7cf2Cc920a87F5b99fe02F85EC2733f05`](https://sepolia.uniscan.xyz/address/0x6ceCe1f7cf2Cc920a87F5b99fe02F85EC2733f05) |
+| Unichain Sepolia | LiquidityVault (house) | [`0x222cd4F43a07A9D2B233172516827a9c5A084554`](https://sepolia.uniscan.xyz/address/0x222cd4F43a07A9D2B233172516827a9c5A084554) |
+| Unichain Sepolia | WhistleExchange | [`0xe79235e20ACa6b5045d01655Db903Cb8486aac11`](https://sepolia.uniscan.xyz/address/0xe79235e20ACa6b5045d01655Db903Cb8486aac11) |
+| Unichain Sepolia | Control book, no bet delay | [`0x221e3F6F8f4D2d6bDfc663FdB686B707135Cf3aa`](https://sepolia.uniscan.xyz/address/0x221e3F6F8f4D2d6bDfc663FdB686B707135Cf3aa) |
+| Unichain Sepolia | Control vault | [`0xf3c80A94a252b9CEeD2553004F87e029492F3fd9`](https://sepolia.uniscan.xyz/address/0xf3c80A94a252b9CEeD2553004F87e029492F3fd9) |
 | Reactive Lasna | Reactive system contract | [`0x8888888888888888888888888888888888888888`](https://lasna.reactscan.net/address/0x8888888888888888888888888888888888888888) |
 | Base Sepolia | Reactive callback proxy | [`0x476F44b11F5C942c58f4c8E3d0300E5710743585`](https://sepolia.basescan.org/address/0x476F44b11F5C942c58f4c8E3d0300E5710743585) |
 | Unichain Sepolia | Reactive callback proxy | [`0x775c9B990ADe401060B78D0e98684eEf8d2466C1`](https://sepolia.uniscan.xyz/address/0x775c9B990ADe401060B78D0e98684eEf8d2466C1) |
@@ -124,7 +172,12 @@ Whistle contracts: not deployed yet. The forge scripts record every address in `
 One Play, from the feed transaction to both relays.
 
 <!-- evidence:full-loop -->
-Not recorded yet. Picked from `docs/evidence/hop_latency.csv` once a Play has gone through every hop.
+| Hop | Chain | Transaction | Block time | ms after the feed block |
+|---|---|---|---|---|
+| Feed posts the Play | Unichain Sepolia | [`0xa4b03817…dfceb6`](https://sepolia.uniscan.xyz/tx/0xa4b038179cb496ae941d77268043440555cd0d20d923e2e6d839392157dfceb6) | 2026-12-05 19:00:19.000 UTC | +0 |
+| Reactive contract forwards it | Reactive Lasna | [`0xb6827278…3b2399`](https://lasna.reactscan.net/tx/0xb68272782dcb1ac612e7876836cc29c11ef704b725e3f727acbfd9e3d83b2399) | 2026-12-05 19:00:18.000 UTC | +-1,000 |
+| Relay mirrors it, markets react | Base Sepolia | [`0x8e8c3184…7af860`](https://sepolia.basescan.org/tx/0x8e8c3184567a13943b47853dbbafa99618acda9c4e2b199174d65334777af860) | 2026-12-05 19:00:20.600 UTC | +1,600 |
+| Relay mirrors it, markets react | Unichain Sepolia | [`0x538651df…c5fabe`](https://sepolia.uniscan.xyz/tx/0x538651df63363ddbedf3c0ebcf18069a8e00987690c24b55fbc540b0edc5fabe) | 2026-12-05 19:00:21.000 UTC | +2,000 |
 <!-- /evidence:full-loop -->
 
 ## Proof
@@ -132,7 +185,9 @@ Not recorded yet. Picked from `docs/evidence/hop_latency.csv` once a Play has go
 The full tables (hop latency, bet stop latency, honest wait, snipes per market, fail-closed tests, the legacy model and every miss) are in [docs/EVIDENCE.md](docs/EVIDENCE.md) and on the live site's Proof page. Every transaction is in [docs/TRANSACTIONS.md](docs/TRANSACTIONS.md).
 
 <!-- evidence:proof -->
-Not measured yet. Filled from the recorded testnet runs by `pnpm evidence build` and `node --experimental-strip-types scripts/fill-docs.ts`.
+Generated 2026-12-05 19:34:24 UTC from 6 runs: 30 Plays and 296 heartbeats forwarded, 41 bets and takes, 0 fail-closed tests.
+
+No misses recorded in these runs.
 <!-- /evidence:proof -->
 
 ## Run it locally
