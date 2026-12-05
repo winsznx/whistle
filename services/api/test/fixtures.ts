@@ -193,6 +193,8 @@ export async function testApp(overrides: Partial<AppDeps> = {}, prepare: (db: Db
       NODE_ENV: "production",
       RATE_LIMIT_PER_MIN: 60,
       MAX_STREAMS_PER_IP: 5,
+      MAX_STREAMS_TOTAL: 200,
+      STREAM_CONNECTS_PER_MIN: 20,
       GUIDED_COOLDOWN_MS: 90_000,
       GUIDED_PER_IP_MS: 180_000,
       GIT_COMMIT: "abc",

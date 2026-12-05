@@ -11,6 +11,7 @@ import { CONTRACTS, LASNA } from "@/lib/deployments";
 import { clockTime, native, seconds, shortAddress } from "@/lib/format";
 import { decodeRevertReason, isUserRejection } from "@/lib/tx-errors";
 import { ApiErrorNotice, Notice, RpcErrorNotice } from "@/components/ui/notice";
+import { CopyButton } from "@/components/ui/copy-button";
 import { PhaseIcon } from "@/components/ui/status-pill";
 import { useLive } from "@/components/layout/live-provider";
 import { useToast } from "@/components/layout/toaster";
@@ -216,9 +217,17 @@ export function HealthView() {
           Troubleshooting
         </h2>
         <p className="text-[0.9375rem] text-ink-2">
-          Ask your AI agent: &quot;Diagnose <span className="num">{reactive ?? "the reactive contract"}</span> on Lasna&quot; with Reactive MCP at{" "}
-          <span className="num">https://mcp.rnk.dev/mcp</span>
+          Ask your AI agent: &quot;Diagnose{" "}
+          {reactive ? (
+            <span className="num" title={reactive}>
+              {shortAddress(reactive)}
+            </span>
+          ) : (
+            "the reactive contract"
+          )}{" "}
+          on Lasna&quot; with Reactive MCP at <span className="num">https://mcp.rnk.dev/mcp</span>
         </p>
+        {reactive ? <CopyButton value={`Diagnose ${reactive} on Lasna`} label="Copy prompt" copiedMessage="Prompt copied with the full address." /> : null}
       </section>
     </div>
   );

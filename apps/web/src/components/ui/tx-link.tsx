@@ -1,9 +1,10 @@
 import { explorerTx } from "@/lib/chains";
 import { shortHash } from "@/lib/format";
 
-export function TxLink({ chainId, hash, label }: { chainId: number; hash: string | null | undefined; label?: string }) {
+/** `href` overrides the explorer link built from `chainId`; pass only URLs that are already validated. */
+export function TxLink({ chainId, hash, label, href: hrefOverride }: { chainId: number; hash: string | null | undefined; label?: string; href?: string | null }) {
   if (!hash) return null;
-  const href = explorerTx(chainId, hash);
+  const href = hrefOverride === undefined ? explorerTx(chainId, hash) : hrefOverride;
   const text = label ?? shortHash(hash);
   if (!href) return <span className="num text-[0.8125rem] text-muted">{text}</span>;
   return (

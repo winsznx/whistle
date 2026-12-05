@@ -94,6 +94,42 @@ describe("LogPoller", () => {
     expect(received.map((batch) => batch.map((l) => Number.parseInt(l.blockNumber, 16)))).toEqual([[49], [50]]);
   });
 
+  it("hands a batch over again after the handler failed instead of treating it as seen", async () => {
+    // #given
+    const rpc = new FakeChainRpc(1301);
+    rpc.head = 50;
+    rpc.logs = [tickAt(49, "retry")];
+    const handled: RawLog[][] = [];
+    let failNext = true;
+    const p = new LogPoller({
+      rpc,
+      addresses: [FEED],
+      intervalMs: 250,
+      reorgDepth: 5,
+      maxRange: 500,
+      deployBlock: 0,
+      savedCursor: 45,
+      onLogs: async (logs) => {
+        if (failNext) {
+          failNext = false;
+          throw new Error("block header fetch failed");
+        }
+        handled.push(logs);
+      },
+      onCursor: () => undefined,
+      log: silentLog,
+      now: () => 1_000,
+    });
+
+    // #when
+    await expect(p.pollOnce()).rejects.toThrow("block header fetch failed");
+    await p.pollOnce();
+    await p.pollOnce();
+
+    // #then
+    expect(handled.map((batch) => batch.length)).toEqual([1]);
+  });
+
   it("records when it last reached the head so missing hops are judged against scanned time", async () => {
     // #given
     const rpc = new FakeChainRpc(84532);
@@ -105,6 +141,6 @@ describe("LogPoller", () => {
     await p.pollOnce();
 
     // #then
-    expect({ before, after: p.scannedToMs }).toEqual({ before: null, after: 1_000 });
+    expect({ before, after: p.scannedToMs, block: p.scannedToBlock }).toEqual({ before: null, after: 1_000, block: 10 });
   });
 });

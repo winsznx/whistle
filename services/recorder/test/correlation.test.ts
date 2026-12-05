@@ -61,7 +61,7 @@ function rig(): Rig {
     store,
     expectedHops: ["reactive", "relay_base", "relay_unichain"],
     missAfterMs: 30_000,
-    scannedToMs: (hop) => scanned.get(hop) ?? null,
+    scannedHeadMs: (hop) => scanned.get(hop) ?? null,
     log: silentLog,
   });
   const rpcs = new Map<number, FakeChainRpc>();
@@ -230,7 +230,22 @@ describe("miss detection", () => {
     await r.recorder.handleLogs(CHAIN.unichainSepolia, [playMirrored(RELAY_UNI, origin, 150, 1_045_000, false)], 1_045_100);
     const late = r.db.prepare("SELECT kind, detail FROM misses").get() as { kind: string; detail: string };
     expect(late.kind).toBe("LATE_CALLBACK");
-    expect(late.detail).toContain("45.0 s after the feed block");
+    expect(late.detail).toContain("45.0 s after the feed block, outside the 30 s window");
+  });
+
+  it("judges the deadline on the destination chain's scanned block time, not the local clock", async () => {
+    const r = rig();
+    const origin = txHash("play-clock");
+    await r.recorder.handleLogs(CHAIN.unichainSepolia, [playLog(origin, 100, 1_000_000, 3)], 1_000_050);
+    await r.recorder.handleLogs(CHAIN.lasna, [forwarded(origin, CHAIN.baseSepolia, ON_PLAY, 50, 1_002_000, 0)], 1_002_100);
+    await r.recorder.handleLogs(CHAIN.baseSepolia, [playMirrored(RELAY_BASE, origin, 900, 1_003_400, true)], 1_003_450);
+
+    r.scanned.set("relay_unichain", 1_029_000);
+    const localClockFarAhead = r.misses.check(9_000_000);
+    r.scanned.set("relay_unichain", 1_030_000);
+    const localClockBehind = r.misses.check(1_010_000);
+
+    expect({ localClockFarAhead, localClockBehind }).toEqual({ localClockFarAhead: 0, localClockBehind: 1 });
   });
 
   it("does not report a hop that was recorded before the feed transaction itself", async () => {
@@ -287,7 +302,7 @@ describe("miss detection", () => {
       store: r.store,
       expectedHops: ["reactive", "relay_base", "relay_unichain"],
       missAfterMs: 30_000,
-      scannedToMs: () => 2_000_000,
+      scannedHeadMs: () => 2_000_000,
       log: silentLog,
     });
     fresh.restore(0);

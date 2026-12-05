@@ -62,7 +62,7 @@ describe.skipIf(!existsSync(ARTIFACT) || !HAVE_ANVIL)("recorder against a local 
     const db = openDb(":memory:");
     const store = new RecorderStore(db);
     const rpc = new HttpChainRpc(CHAIN.unichainSepolia, url);
-    const misses = new MissTracker({ store, expectedHops: [], missAfterMs: 30_000, scannedToMs: () => null, log: silentLog });
+    const misses = new MissTracker({ store, expectedHops: [], missAfterMs: 30_000, scannedHeadMs: () => null, log: silentLog });
     const recorder = new EventRecorder(
       store,
       new Map([[CHAIN.unichainSepolia, new BlockTimeResolver(rpc, false, silentLog)]]),

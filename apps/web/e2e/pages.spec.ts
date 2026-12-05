@@ -1,6 +1,6 @@
 import { DEPLOYED_APP, EMPTY_APP, connectWallet, expect, test } from "./support/setup";
 import { WALLET, type MockBet } from "./support/mock-chain";
-import { emptyEvidence, evidence, health, OTHER_MATCH_ID } from "./support/world";
+import { emptyEvidence, evidence, health, NOW, OTHER_MATCH_ID, TX } from "./support/world";
 
 function chainBet(over: Partial<MockBet>): MockBet {
   return { bettor: WALLET, matchId: OTHER_MATCH_ID, outcome: 0, state: 2, voidReason: 0, seq: 10, odds: 23_500, stake: 2_000_000n, queuedAtMs: 0n, delayPlusSkewMs: 3_500n, maxWaitMs: 15_000n, settledAtMs: 0n, ...over };
@@ -119,6 +119,26 @@ test.describe("proof", () => {
     await expect(page.getByTestId("transactions").getByRole("row")).toHaveCount(5);
     await page.getByRole("button", { name: "Load more" }).click();
     await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
+  });
+
+  test("transaction links ignore unsafe explorer URLs from the API", async ({ page, setup, world }) => {
+    world.transactions = {
+      items: [
+        { kind: "relay_base", chainId: 84532, tx: TX(95), blockMs: NOW, originTx: null, explorerUrl: "javascript:alert(document.domain)" },
+        { kind: "relay_other", chainId: 999_999, tx: TX(96), blockMs: NOW, originTx: null, explorerUrl: "javascript:alert(document.domain)" },
+        { kind: "relay_other", chainId: 999_998, tx: TX(97), blockMs: NOW, originTx: null, explorerUrl: `https://explorer.example/tx/${TX(97)}` },
+      ],
+      next: null,
+    };
+    await setup();
+    await page.goto(`${EMPTY_APP}/evidence`);
+    const rows = page.getByTestId("transactions").getByRole("row");
+    await expect(rows).toHaveCount(4);
+    await expect(rows.nth(1).getByRole("link")).toHaveAttribute("href", `https://sepolia.basescan.org/tx/${TX(95)}`);
+    await expect(rows.nth(2).getByRole("link")).toHaveCount(0);
+    await expect(rows.nth(3).getByRole("link")).toHaveAttribute("href", `https://explorer.example/tx/${TX(97)}`);
+    const hrefs = await page.locator("a[href]").evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? ""));
+    expect(hrefs.filter((h) => /^\s*javascript:/i.test(h))).toEqual([]);
   });
 
   test("CSV download", async ({ page, setup }) => {

@@ -33,8 +33,11 @@ export interface MissTrackerOptions {
   /** Destination hops that are configured (contract address known), so a missing one is meaningful. */
   expectedHops: readonly DestinationHop[];
   missAfterMs: number;
-  /** Local time up to which the poller of the destination chain has scanned, or null if it has not run yet. */
-  scannedToMs: (hop: DestinationHop) => number | null;
+  /**
+   * Block time (Unix ms, chain clock) of the head block the destination chain's poller has scanned up to,
+   * or null if it has not scanned yet. Whole-second chains report the header second times 1000.
+   */
+  scannedHeadMs: (hop: DestinationHop) => number | null;
   log: Logger;
 }
 
@@ -48,8 +51,9 @@ function hopLabel(hop: DestinationHop): string {
 
 /**
  * Tracks every feed transaction until each configured destination hop is seen.
- * A hop is reported missing only after the destination chain has been scanned past feed block time + 30 s,
- * so a slow RPC never produces a false miss. A hop that shows up after being reported becomes a late one.
+ * A hop is reported missing only once the destination chain has been scanned up to a block whose timestamp is past
+ * feed block time + 30 s. Both sides are chain time, so a slow RPC or a skewed local clock never produces a false miss.
+ * A hop that shows up after being reported becomes a late one.
  */
 export class MissTracker {
   private readonly pending = new Map<string, Pending>();
@@ -86,13 +90,13 @@ export class MissTracker {
       return;
     }
     const feedMs = this.opts.store.feedBlockMs(originTx);
-    const delay = feedMs === null ? "" : ` ${((blockMs - feedMs) / 1000).toFixed(1)} s after the feed block`;
+    const delay = feedMs === null ? "" : ` ${((blockMs - feedMs) / 1000).toFixed(1)} s after the feed block,`;
     this.opts.store.markLate(
       originTx,
       HOP_CHAIN[hop],
       MISSING_KIND[hop],
       LATE_KIND[hop],
-      `${label(kind)} ${hopLabel(hop)} arrived${delay} (tx ${tx})`,
+      `${label(kind)} ${hopLabel(hop)} arrived${delay} outside the ${this.windowS} s window (tx ${tx})`,
     );
   }
 
@@ -104,13 +108,17 @@ export class MissTracker {
     if (entry.awaiting.size === 0) this.pending.delete(originTx);
   }
 
+  private get windowS(): number {
+    return this.opts.missAfterMs / 1000;
+  }
+
+  /** `nowMs` only stamps new miss rows; the deadline is judged on chain time alone. */
   check(nowMs: number): number {
     let reported = 0;
     for (const [originTx, entry] of this.pending) {
       const deadline = entry.blockMs + this.opts.missAfterMs;
-      if (nowMs < deadline) continue;
       for (const hop of [...entry.awaiting]) {
-        const scanned = this.opts.scannedToMs(hop);
+        const scanned = this.opts.scannedHeadMs(hop);
         if (scanned === null || scanned < deadline) continue;
         entry.awaiting.delete(hop);
         const chainId = HOP_CHAIN[hop];
@@ -119,7 +127,7 @@ export class MissTracker {
           originTx,
           chainId,
           kind: MISSING_KIND[hop],
-          detail: `${label(entry.kind)} ${hopLabel(hop)} not seen within ${this.opts.missAfterMs / 1000} s of the feed block`,
+          detail: `${label(entry.kind)} ${hopLabel(hop)} not seen within ${this.windowS} s of the feed block`,
           atMs: nowMs,
         });
         reported += 1;

@@ -15,6 +15,8 @@ const envSchema = z.object({
   OUTAGES_PATH: z.string().default("docs/evidence/outages.json"),
   RATE_LIMIT_PER_MIN: z.coerce.number().int().positive().default(60),
   MAX_STREAMS_PER_IP: z.coerce.number().int().positive().default(5),
+  MAX_STREAMS_TOTAL: z.coerce.number().int().positive().default(200),
+  STREAM_CONNECTS_PER_MIN: z.coerce.number().int().positive().default(20),
   GUIDED_COOLDOWN_MS: z.coerce.number().int().nonnegative().default(90_000),
   GUIDED_PER_IP_MS: z.coerce.number().int().nonnegative().default(180_000),
   LOG_LEVEL: z.string().default("info"),

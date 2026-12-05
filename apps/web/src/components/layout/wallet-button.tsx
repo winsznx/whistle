@@ -81,12 +81,15 @@ export function WalletButton() {
           onClick={() => setOpen((o) => !o)}
         >
           <span className="num">{walletAddressLabel(address)}</span>
-          <span aria-hidden className="text-faint">·</span>
-          <span>{chainName(chainId)}</span>
+          <span aria-hidden className="text-faint max-sm:hidden">
+            ·
+          </span>
+          <span className="max-sm:sr-only">{chainName(chainId)}</span>
         </button>
       ) : (
         <button type="button" className="btn btn-primary btn-sm min-w-[148px]" onClick={() => switchChain({ chainId: CHAIN.baseSepolia })}>
-          Switch to Base Sepolia
+          <span className="sm:hidden">Switch network</span>
+          <span className="max-sm:hidden">Switch to Base Sepolia</span>
         </button>
       )}
       {open ? (

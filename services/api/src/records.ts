@@ -196,14 +196,20 @@ export const transactionsQuerySchema = z.object({
 
 const txCursorSchema = z.object({ ms: z.number(), tx: z.string() });
 
-const TX_UNION = `
-  SELECT CASE WHEN hop = 'feed' THEN 'feed_' || kind ELSE hop || '_' || kind END AS kind, chain_id, tx, block_ms, origin_tx FROM hops
-  UNION ALL SELECT CASE WHEN is_control = 1 THEN 'control_bet_queued' WHEN kind = 'exchange_take' THEN 'take_queued' ELSE 'bet_queued' END,
-    chain_id, queue_tx, queued_ms, NULL FROM bets WHERE queue_tx IS NOT NULL
-  UNION ALL SELECT CASE WHEN kind = 'exchange_take' THEN 'take_' ELSE 'bet_' END || lower(state), chain_id, final_tx,
-    COALESCE(settled_ms, matched_ms, queued_ms), NULL FROM bets WHERE final_tx IS NOT NULL AND final_tx != COALESCE(queue_tx, '')
-  UNION ALL SELECT 'offer_posted', chain_id, post_tx, NULL, NULL FROM offers WHERE post_tx IS NOT NULL
-  UNION ALL SELECT 'guided_' || step, chain_id, tx, at_ms, NULL FROM guided_steps WHERE tx IS NOT NULL AND chain_id IS NOT NULL`;
+/** Every source of transactions, as `kind, chain_id, tx, block_ms, origin_tx` rows. */
+const TX_SOURCES: readonly string[] = [
+  `SELECT CASE WHEN hop = 'feed' THEN 'feed_' || kind ELSE hop || '_' || kind END AS kind, chain_id, tx, block_ms, origin_tx FROM hops`,
+  `SELECT CASE WHEN is_control = 1 THEN 'control_bet_queued' WHEN kind = 'exchange_take' THEN 'take_queued' ELSE 'bet_queued' END AS kind,
+    chain_id, queue_tx AS tx, queued_ms AS block_ms, NULL AS origin_tx FROM bets WHERE queue_tx IS NOT NULL`,
+  `SELECT CASE WHEN kind = 'exchange_take' THEN 'take_' ELSE 'bet_' END || lower(state) AS kind, chain_id, final_tx AS tx,
+    COALESCE(settled_ms, matched_ms, queued_ms) AS block_ms, NULL AS origin_tx FROM bets
+    WHERE final_tx IS NOT NULL AND final_tx != COALESCE(queue_tx, '')`,
+  `SELECT 'offer_posted' AS kind, chain_id, post_tx AS tx, NULL AS block_ms, NULL AS origin_tx FROM offers WHERE post_tx IS NOT NULL`,
+  `SELECT 'guided_' || step AS kind, chain_id, tx, at_ms AS block_ms, NULL AS origin_tx FROM guided_steps
+    WHERE tx IS NOT NULL AND chain_id IS NOT NULL`,
+];
+
+const TX_ORDER = "ORDER BY COALESCE(block_ms, 0) DESC, tx DESC";
 
 interface TxRow {
   kind: string;
@@ -213,7 +219,11 @@ interface TxRow {
   origin_tx: string | null;
 }
 
-/** Every recorded transaction with its explorer link, newest first. `kind` matches as a prefix (`feed`, `relay_base`, `bet`). */
+/**
+ * Every recorded transaction with its explorer link, newest first. `kind` matches as a prefix (`feed`, `relay_base`, `bet`).
+ * Filters and the page limit are applied inside each source before the union, so a page reads at most
+ * `limit + 1` rows per source; the hops source walks `idx_hops_recent` in order.
+ */
 export function listTransactions(db: Db, query: z.infer<typeof transactionsQuerySchema>): TransactionsResponse {
   const where: string[] = [];
   const params: unknown[] = [];
@@ -234,12 +244,13 @@ export function listTransactions(db: Db, query: z.infer<typeof transactionsQuery
     where.push("(COALESCE(block_ms, 0), tx) < (?, ?)");
     params.push(cursor.ms, cursor.tx);
   }
+  const filter = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const fetch = query.limit + 1;
+  const sources = query.origin ? TX_SOURCES.slice(0, 1) : TX_SOURCES;
+  const union = sources.map((source) => `SELECT * FROM (SELECT * FROM (${source}) ${filter} ${TX_ORDER} LIMIT ?)`).join(" UNION ALL ");
   const rows = db
-    .prepare(
-      `SELECT * FROM (${TX_UNION}) ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-       ORDER BY COALESCE(block_ms, 0) DESC, tx DESC LIMIT ?`,
-    )
-    .all(...params, query.limit + 1) as TxRow[];
+    .prepare(`SELECT * FROM (${union}) ${TX_ORDER} LIMIT ?`)
+    .all(...sources.flatMap(() => [...params, fetch]), fetch) as TxRow[];
   const page = rows.slice(0, query.limit);
   const items: TransactionItem[] = [];
   for (const r of page) {

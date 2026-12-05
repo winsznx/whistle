@@ -4,6 +4,7 @@ export * from "./units.js";
 export * from "./types.js";
 export * from "./labels.js";
 export * from "./percentile.js";
+export * from "./redact.js";
 export * from "./accounts.js";
 export * from "./schemas/common.js";
 export * from "./schemas/api.js";

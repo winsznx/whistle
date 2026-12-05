@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Logger } from "pino";
 import { createPublicClient, http, type Address, type PublicClient } from "viem";
-import { CHAIN, botTagFor, loadDeployments, resolveFromAncestors, type Deployments } from "@whistle/shared";
+import { CHAIN, botTagFor, loadDeployments, redactUrls, resolveFromAncestors, type Deployments } from "@whistle/shared";
 import { openDb } from "@whistle/shared/db";
 import { BlockTimeResolver } from "./block-time.js";
 import { loadConfig, type RecorderConfig } from "./config.js";
@@ -99,11 +99,12 @@ class RecorderRuntime {
       clients.set(s.chainId, createPublicClient({ transport: http(s.rpcUrl, { timeout: 8_000 }) }));
     }
 
+    const scannedHeadMs = new Map<number, number>();
     const misses = new MissTracker({
       store: this.store,
       expectedHops: expectedHops(contracts),
       missAfterMs: this.config.RECORDER_MISS_AFTER_MS,
-      scannedToMs: (hop) => this.pollers.get(HOP_CHAIN[hop])?.scannedToMs ?? null,
+      scannedHeadMs: (hop) => scannedHeadMs.get(HOP_CHAIN[hop]) ?? null,
       log: this.log,
     });
     misses.restore(Date.now() - RESTORE_WINDOW_MS);
@@ -145,13 +146,18 @@ class RecorderRuntime {
       this.log.info({ chainId: s.chainId, contracts: addresses.length, intervalMs: s.intervalMs }, "polling logs");
     }
 
+    const refreshScannedHeads = async (): Promise<void> => {
+      for (const [chainId, poller] of this.pollers) {
+        const clock = clocks.get(chainId);
+        if (poller.scannedToBlock === null || !clock) continue;
+        scannedHeadMs.set(chainId, await clock.headerMs(poller.scannedToBlock));
+      }
+    };
     this.timers.push(
       setInterval(() => {
-        try {
-          misses.check(Date.now());
-        } catch (err) {
-          this.log.error({ err: String(err) }, "miss check failed");
-        }
+        refreshScannedHeads()
+          .then(() => misses.check(Date.now()))
+          .catch((err: unknown) => this.log.error({ err: redactUrls(String(err)) }, "miss check failed"));
       }, MISS_CHECK_MS),
     );
     const sampler = new HealthSampler({

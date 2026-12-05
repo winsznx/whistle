@@ -20,6 +20,10 @@ export interface PollerOptions {
 
 const MAX_BACKOFF_MS = 10_000;
 
+function seenKey(entry: RawLog): string {
+  return `${entry.blockHash}:${entry.logIndex}`;
+}
+
 /**
  * Polls `eth_getLogs` for a fixed address set with block range tracking.
  * Each poll re-reads the last `reorgDepth` blocks; logs already seen with the same block hash are skipped,
@@ -33,6 +37,8 @@ export class LogPoller {
   private readonly seen = new Map<string, number>();
   /** Local time at which the poller last scanned up to the chain head. */
   scannedToMs: number | null = null;
+  /** Head block number the poller last scanned up to. */
+  scannedToBlock: number | null = null;
   readonly startedFromBlock: { block: number | null; ms: number | null } = { block: null, ms: null };
 
   constructor(private readonly opts: PollerOptions) {
@@ -89,21 +95,30 @@ export class LogPoller {
       const to = Math.min(head, from + maxRange - 1);
       const logs = await rpc.getLogs(this.opts.addresses, from, to);
       const seenMs = now();
-      const fresh = logs.filter((l) => !l.removed && this.markSeen(l)).sort(compareLogs);
-      if (fresh.length > 0) await this.opts.onLogs(fresh, seenMs);
+      const fresh = this.unseen(logs).sort(compareLogs);
+      if (fresh.length > 0) {
+        await this.opts.onLogs(fresh, seenMs);
+        for (const entry of fresh) this.seen.set(seenKey(entry), Number.parseInt(entry.blockNumber, 16));
+      }
       this.cursor = Math.max(this.cursor, to);
       from = to + 1;
     }
     this.pruneSeen(head - reorgDepth * 2);
     this.scannedToMs = polledAtMs;
+    this.scannedToBlock = this.cursor;
     this.opts.onCursor(this.cursor, polledAtMs);
   }
 
-  private markSeen(entry: RawLog): boolean {
-    const key = `${entry.blockHash}:${entry.logIndex}`;
-    if (this.seen.has(key)) return false;
-    this.seen.set(key, Number.parseInt(entry.blockNumber, 16));
-    return true;
+  /** Logs are marked seen only after the handler succeeds, so a failed batch is handed over again on retry. */
+  private unseen(logs: readonly RawLog[]): RawLog[] {
+    const batch = new Set<string>();
+    return logs.filter((entry) => {
+      if (entry.removed) return false;
+      const key = seenKey(entry);
+      if (this.seen.has(key) || batch.has(key)) return false;
+      batch.add(key);
+      return true;
+    });
   }
 
   private pruneSeen(belowBlock: number): void {

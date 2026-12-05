@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { loadDeployments, resolveFromAncestors, type Deployments } from "@whistle/shared";
 import { openDb } from "@whistle/shared/db";
 import { buildApp, outagesReader } from "./app.js";
@@ -26,7 +26,11 @@ function fileText(path: string): string {
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const db = openDb(resolveFromAncestors(config.DATABASE_PATH));
+  const dbPath = resolveFromAncestors(config.DATABASE_PATH);
+  // The API only reads. The writers create the schema; on a first boot before them, create it once.
+  if (!existsSync(dbPath)) openDb(dbPath).close();
+  const db = openDb(dbPath, { readonly: true });
+  const outagesPath = resolveFromAncestors(config.OUTAGES_PATH);
   const manifestPath = resolveFromAncestors(config.DEPLOYMENTS_PATH ?? "deployments/testnet.json");
   let deployments = tryLoad(config.DEPLOYMENTS_PATH);
   let manifest = fileText(manifestPath);
@@ -44,8 +48,9 @@ async function main(): Promise<void> {
     deployments: () => deployments,
     publisher: new HttpPublisherClient(config.PUBLISHER_INTERNAL_URL, config.INTERNAL_TOKEN),
     params: new OnChainParamsReader(() => deployments, { base: config.BASE_SEPOLIA_RPC, unichain: config.UNICHAIN_SEPOLIA_RPC }),
-    outages: outagesReader(resolveFromAncestors(config.OUTAGES_PATH)),
+    outages: outagesReader(outagesPath, (detail, message) => app.log.warn(detail, message)),
   });
+  if (!existsSync(outagesPath)) app.log.warn({ path: outagesPath }, "outages file missing; evidence lists no forced outages");
   if (!deployments?.chains["5318007"].reactive) app.log.info("deployments manifest has no contract addresses yet; serving what the database holds");
   if (!config.INTERNAL_TOKEN) app.log.warn("INTERNAL_TOKEN is empty; guided-run requests to the publisher will be rejected");
 

@@ -58,7 +58,7 @@
   --stop-ink: #1a1500;
   --stop-wash: #fff7d6;
   --stop-wash-ink: #1a1500;
-  --stop-line: #c79b00;
+  --stop-line: #9a7700;
   --danger: #b42318;
   --danger-wash: #fdeceb;
   --solid: #000000;
@@ -254,6 +254,17 @@
     border-radius: var(--radius-card);
     border: 1px solid var(--line);
     background: var(--raised);
+  }
+  .scroll-x {
+    position: relative;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    background:
+      linear-gradient(to right, var(--raised) 40%, transparent) left center / 32px 100% no-repeat local,
+      linear-gradient(to left, var(--raised) 40%, transparent) right center / 32px 100% no-repeat local,
+      linear-gradient(to right, color-mix(in srgb, var(--ink) 16%, transparent), transparent) left center / 14px 100% no-repeat scroll,
+      linear-gradient(to left, color-mix(in srgb, var(--ink) 16%, transparent), transparent) right center / 14px 100% no-repeat scroll,
+      var(--raised);
   }
   .stage {
     border-radius: var(--radius-card);

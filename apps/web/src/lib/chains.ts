@@ -1,5 +1,5 @@
 import { baseSepolia, reactiveTestnet, unichainSepolia } from "viem/chains";
-import { CHAIN, CHAINS, type ChainId, type MarketChainId } from "@whistle/shared";
+import { CHAIN, CHAINS, addressUrl, txUrl, type ChainId, type MarketChainId } from "@whistle/shared";
 import { RPC_URL } from "./env";
 
 export const lasna = {
@@ -26,12 +26,14 @@ export function chainShort(chainId: number): string {
   return CHAINS[chainId as ChainId]?.short ?? `Chain ${chainId}`;
 }
 
+function isKnownChain(chainId: number): chainId is ChainId {
+  return Object.hasOwn(CHAINS, chainId);
+}
+
 export function explorerTx(chainId: number, hash: string): string | null {
-  const meta = CHAINS[chainId as ChainId];
-  return meta ? `${meta.explorer}/tx/${hash}` : null;
+  return isKnownChain(chainId) ? txUrl(chainId, hash) : null;
 }
 
 export function explorerAddress(chainId: number, address: string): string | null {
-  const meta = CHAINS[chainId as ChainId];
-  return meta ? `${meta.explorer}/address/${address}` : null;
+  return isKnownChain(chainId) ? addressUrl(chainId, address) : null;
 }

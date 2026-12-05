@@ -92,7 +92,7 @@ Whistle's own defaults are `betDelayMs = 3000`, `skewMs = 500`, `maxWaitMs = 150
 | `betDelayMs`, `skewMs`, `maxWaitMs`, `maxPriceAgeMs`, `_setTiming(...)` | Timing parameters with bounds: delay 500 to 15,000 ms, allowance up to 5,000 ms, wait 5,000 to 120,000 ms, price age 1,000 to 30,000 ms |
 | `_requireOpenAndFresh(matchId)` | Reverts `MarketClosed`, `PriceStale` or `PriceNotUpdated` unless the match is open and its heartbeat is fresh and newer than the last Play. Returns the mirror |
 | `_isClear(...)`, `_isTimedOut(...)`, `_mirrorSeq(matchId)`, `_nowMs()` | The rule and the clock, through the relay |
-| `_hasGasForItem()` | False once less than 90,000 gas is left, so a capped relay call ends with its progress saved |
+| `_hasGasForItem()` | False once less than 160,000 gas is left, so a capped relay call ends with its progress saved |
 | `_applyStatus(...)`, `_syncStatusFromMirror(matchId)`, `resolved`, `result`, `abandoned` | Fixes the result once on FINISHED (from the mirrored score) or marks ABANDONED |
 | `_pay(to, amount)`, `owed`, `withdrawOwed()` | Transfers that fall back to a pull balance if the token refuses, so one blacklisted address can't block a queue |
 | `pause()`, `unpause()` | Stop new bets; queued items keep processing and settling |

@@ -80,7 +80,7 @@ export default function IntegratePage() {
         </h2>
         <div className="grid gap-6 lg:grid-cols-2">
           {[CHAIN.baseSepolia, CHAIN.unichainSepolia].map((chainId) => (
-            <div key={chainId} className="overflow-x-auto rounded-[16px] border border-line">
+            <div key={chainId} className="scroll-x rounded-[16px] border border-line">
               <table className="w-full text-left text-[0.9375rem]">
                 <caption className="border-b border-line bg-wash px-4 py-2.5 text-left text-[0.875rem] font-semibold">{chainName(chainId)}</caption>
                 <tbody className="divide-y divide-line">
@@ -99,7 +99,7 @@ export default function IntegratePage() {
             </div>
           ))}
         </div>
-        <div className="overflow-x-auto rounded-[16px] border border-line">
+        <div className="scroll-x rounded-[16px] border border-line">
           <table className="w-full text-left text-[0.9375rem]">
             <caption className="border-b border-line bg-wash px-4 py-2.5 text-left text-[0.875rem] font-semibold">{chainName(CHAIN.lasna)}</caption>
             <tbody className="divide-y divide-line">

@@ -6,14 +6,15 @@ import { CHAIN } from "@whistle/shared";
 import { api, fetchEvidenceWithFallback, type Evidence } from "@/lib/api";
 import { chainName, explorerTx } from "@/lib/chains";
 import { evidenceCsv } from "@/lib/csv";
-import { clockTime, count, dateShort, seconds, shortHash, signedUsdc } from "@/lib/format";
+import { clockTime, count, dateShort, seconds, signedUsdc } from "@/lib/format";
 import { ApiErrorNotice, Notice } from "@/components/ui/notice";
+import { safeHttpsUrl } from "@/lib/safe-url";
 import { TxLink } from "@/components/ui/tx-link";
 import { useApiQuery } from "@/hooks/use-api-query";
 
 function Table({ caption, head, children, testId }: { caption: string; head: string[]; children: ReactNode; testId?: string }) {
   return (
-    <div className="overflow-x-auto rounded-[16px] border border-line" data-testid={testId} tabIndex={0} role="region" aria-label={caption}>
+    <div className="scroll-x rounded-[16px] border border-line" data-testid={testId} tabIndex={0} role="region" aria-label={caption}>
       <table className="w-full min-w-[640px] border-collapse text-left text-[0.9375rem]">
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -106,10 +107,7 @@ function Transactions() {
               <Td>{clockTime(t.blockMs)}</Td>
               <td className="px-4 py-3 text-right">{t.originTx ? <TxLink chainId={CHAIN.unichainSepolia} hash={t.originTx} /> : "–"}</td>
               <td className="px-4 py-3 text-right">
-                <a href={t.explorerUrl ?? explorerTx(t.chainId, t.tx) ?? "#"} target="_blank" rel="noreferrer noopener" className="num text-[0.8125rem] underline decoration-line-strong underline-offset-[3px]">
-                  {shortHash(t.tx)}
-                  <span className="sr-only"> (opens explorer)</span>
-                </a>
+                <TxLink chainId={t.chainId} hash={t.tx} href={explorerTx(t.chainId, t.tx) ?? safeHttpsUrl(t.explorerUrl)} />
               </td>
             </tr>
           ))}
