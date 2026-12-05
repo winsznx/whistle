@@ -7,34 +7,34 @@
       "name": "Unichain Sepolia",
       "usdc": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
       "callbackProxy": "0x775c9B990ADe401060B78D0e98684eEf8d2466C1",
-      "feed": "",
-      "clock": "",
-      "relay": "",
-      "vault": "",
-      "book": "",
-      "exchange": "",
-      "controlVault": "",
-      "controlBook": "",
-      "deployBlock": 0
+      "feed": "0x19502Bc1499375bFaEBDE4eb585b02173E71882B",
+      "clock": "0xa3d43AF4fECC6ef95fE2871a8C7a0e4e873108CC",
+      "relay": "0x3A3B32e612e29A5dca2252166b6344C51229cCb3",
+      "vault": "0x222cd4F43a07A9D2B233172516827a9c5A084554",
+      "book": "0x6ceCe1f7cf2Cc920a87F5b99fe02F85EC2733f05",
+      "exchange": "0xe79235e20ACa6b5045d01655Db903Cb8486aac11",
+      "controlVault": "0xf3c80A94a252b9CEeD2553004F87e029492F3fd9",
+      "controlBook": "0x221e3F6F8f4D2d6bDfc663FdB686B707135Cf3aa",
+      "deployBlock": 69643598
     },
     "84532": {
       "name": "Base Sepolia",
       "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
       "callbackProxy": "0x476F44b11F5C942c58f4c8E3d0300E5710743585",
-      "clock": "",
-      "relay": "",
-      "vault": "",
-      "book": "",
-      "exchange": "",
-      "controlVault": "",
-      "controlBook": "",
-      "deployBlock": 0
+      "clock": "0x19502Bc1499375bFaEBDE4eb585b02173E71882B",
+      "relay": "0xa3d43AF4fECC6ef95fE2871a8C7a0e4e873108CC",
+      "vault": "0x3A3B32e612e29A5dca2252166b6344C51229cCb3",
+      "book": "0x222cd4F43a07A9D2B233172516827a9c5A084554",
+      "exchange": "0xDFa20aeE3fb6724b8D8E122a8ad69083220322e5",
+      "controlVault": "0xA147e18b3f2c5cC294924e128acF6b137e73E1B3",
+      "controlBook": "0xf3c80A94a252b9CEeD2553004F87e029492F3fd9",
+      "deployBlock": 67872236
     },
     "5318007": {
       "name": "Reactive Lasna",
       "system": "0x8888888888888888888888888888888888888888",
-      "reactive": "",
-      "deployBlock": 0
+      "reactive": "0x19502Bc1499375bFaEBDE4eb585b02173E71882B",
+      "deployBlock": 10033441
     }
   }
 }
