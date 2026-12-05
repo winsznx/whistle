@@ -1,0 +1,316 @@
+{
+  "competition": {
+    "id": 2,
+    "seasonId": 27,
+    "name": "Premier League",
+    "season": "2015/2016"
+  },
+  "odds": {
+    "csv": "https://www.football-data.co.uk/mmz4281/1516/E0.csv",
+    "columns": "PSCH/PSCD/PSCA (Pinnacle closing)",
+    "notes": "https://www.football-data.co.uk/notes.txt"
+  },
+  "rule": "Premier League 2015/16 matches with at least 3 goals; from the 40 highest-scoring, ranked by in-play bet stops (goals, penalties awarded, scored and missed, red cards), ties by date, at most two matches per team.",
+  "matches": [
+    {
+      "statsbombId": 3754131,
+      "date": "2015-08-22",
+      "home": "West Ham United",
+      "away": "AFC Bournemouth",
+      "homeGoals": 3,
+      "awayGoals": 4,
+      "closingOdds": [
+        2.64,
+        3.51,
+        2.81
+      ],
+      "counts": {
+        "goals": 7,
+        "penalties": 2,
+        "redCards": 1,
+        "ownGoals": 0
+      },
+      "lastGoal": {
+        "kind": "GOAL",
+        "team": 1,
+        "minute": 81,
+        "second": 40,
+        "period": 2,
+        "sourceId": "5748b221-a375-4c1b-be17-8e3766529eaf",
+        "homeGoalsBefore": 2,
+        "awayGoalsBefore": 4
+      },
+      "why": "7 goals, 2 penalties, 1 red card; 10 bet stops in play"
+    },
+    {
+      "statsbombId": 3754059,
+      "date": "2015-08-23",
+      "home": "West Bromwich Albion",
+      "away": "Chelsea",
+      "homeGoals": 2,
+      "awayGoals": 3,
+      "closingOdds": [
+        7.25,
+        4.12,
+        1.56
+      ],
+      "counts": {
+        "goals": 5,
+        "penalties": 1,
+        "redCards": 1,
+        "ownGoals": 0
+      },
+      "lastGoal": {
+        "kind": "GOAL",
+        "team": 1,
+        "minute": 58,
+        "second": 34,
+        "period": 2,
+        "sourceId": "57c957cf-a4c6-4b74-a902-916a5019b6b5",
+        "homeGoalsBefore": 1,
+        "awayGoalsBefore": 3
+      },
+      "why": "5 goals, 1 penalty, 1 red card; 8 bet stops in play"
+    },
+    {
+      "statsbombId": 3754174,
+      "date": "2015-09-26",
+      "home": "Leicester City",
+      "away": "Arsenal",
+      "homeGoals": 2,
+      "awayGoals": 5,
+      "closingOdds": [
+        4.76,
+        4.03,
+        1.78
+      ],
+      "counts": {
+        "goals": 7,
+        "penalties": 0,
+        "redCards": 0,
+        "ownGoals": 0
+      },
+      "lastGoal": {
+        "kind": "GOAL",
+        "team": 2,
+        "minute": 92,
+        "second": 42,
+        "period": 2,
+        "sourceId": "a6d1ada3-a5ab-4303-9f53-1245eaa67c8f",
+        "homeGoalsBefore": 2,
+        "awayGoalsBefore": 4
+      },
+      "why": "7 goals; 7 bet stops in play"
+    },
+    {
+      "statsbombId": 3754102,
+      "date": "2015-10-18",
+      "home": "Newcastle United",
+      "away": "Norwich City",
+      "homeGoals": 6,
+      "awayGoals": 2,
+      "closingOdds": [
+        2.48,
+        3.54,
+        2.99
+      ],
+      "counts": {
+        "goals": 8,
+        "penalties": 0,
+        "redCards": 0,
+        "ownGoals": 0
+      },
+      "lastGoal": {
+        "kind": "GOAL",
+        "team": 1,
+        "minute": 84,
+        "second": 48,
+        "period": 2,
+        "sourceId": "add4bcd7-cee7-4f0b-928b-8d530e2c71bc",
+        "homeGoalsBefore": 5,
+        "awayGoalsBefore": 2
+      },
+      "why": "8 goals; 8 bet stops in play"
+    },
+    {
+      "statsbombId": 3754234,
+      "date": "2015-10-25",
+      "home": "AFC Bournemouth",
+      "away": "Tottenham Hotspur",
+      "homeGoals": 1,
+      "awayGoals": 5,
+      "closingOdds": [
+        3.52,
+        3.55,
+        2.2
+      ],
+      "counts": {
+        "goals": 6,
+        "penalties": 1,
+        "redCards": 0,
+        "ownGoals": 0
+      },
+      "lastGoal": {
+        "kind": "GOAL",
+        "team": 2,
+        "minute": 62,
+        "second": 51,
+        "period": 2,
+        "sourceId": "737f2b24-965c-4991-b9a4-0f9f07040103",
+        "homeGoalsBefore": 1,
+        "awayGoalsBefore": 4
+      },
+      "why": "6 goals, 1 penalty; 7 bet stops in play"
+    },
+    {
+      "statsbombId": 3754082,
+      "date": "2015-11-01",
+      "home": "Everton",
+      "away": "Sunderland",
+      "homeGoals": 6,
+      "awayGoals": 2,
+      "closingOdds": [
+        1.48,
+        4.7,
+        7.5
+      ],
+      "counts": {
+        "goals": 8,
+        "penalties": 0,
+        "redCards": 0,
+        "ownGoals": 1
+      },
+      "lastGoal": {
+        "kind": "GOAL",
+        "team": 1,
+        "minute": 75,
+        "second": 44,
+        "period": 2,
+        "sourceId": "285460ba-b852-4c27-962a-6ffbf3039928",
+        "homeGoalsBefore": 5,
+        "awayGoalsBefore": 2
+      },
+      "why": "8 goals, 1 own goal; 8 bet stops in play"
+    },
+    {
+      "statsbombId": 3754056,
+      "date": "2015-12-28",
+      "home": "Everton",
+      "away": "Stoke City",
+      "homeGoals": 3,
+      "awayGoals": 4,
+      "closingOdds": [
+        1.83,
+        3.72,
+        4.85
+      ],
+      "counts": {
+        "goals": 7,
+        "penalties": 1,
+        "redCards": 0,
+        "ownGoals": 0
+      },
+      "lastGoal": {
+        "kind": "PENALTY_SCORED",
+        "team": 2,
+        "minute": 90,
+        "second": 33,
+        "period": 2,
+        "sourceId": "b729fb7f-33bf-4f03-901f-a989dcc040f7",
+        "homeGoalsBefore": 3,
+        "awayGoalsBefore": 3
+      },
+      "why": "7 goals, 1 penalty; 8 bet stops in play"
+    },
+    {
+      "statsbombId": 3754088,
+      "date": "2016-01-12",
+      "home": "Newcastle United",
+      "away": "Manchester United",
+      "homeGoals": 3,
+      "awayGoals": 3,
+      "closingOdds": [
+        4.88,
+        3.64,
+        1.85
+      ],
+      "counts": {
+        "goals": 6,
+        "penalties": 2,
+        "redCards": 0,
+        "ownGoals": 0
+      },
+      "lastGoal": {
+        "kind": "GOAL",
+        "team": 1,
+        "minute": 89,
+        "second": 10,
+        "period": 2,
+        "sourceId": "c1ca0c49-16a1-47ad-afdc-c9d3b886c891",
+        "homeGoalsBefore": 2,
+        "awayGoalsBefore": 3
+      },
+      "why": "6 goals, 2 penalties; 8 bet stops in play"
+    },
+    {
+      "statsbombId": 3754071,
+      "date": "2016-01-13",
+      "home": "Swansea City",
+      "away": "Sunderland",
+      "homeGoals": 2,
+      "awayGoals": 4,
+      "closingOdds": [
+        1.83,
+        3.66,
+        4.95
+      ],
+      "counts": {
+        "goals": 6,
+        "penalties": 1,
+        "redCards": 1,
+        "ownGoals": 1
+      },
+      "lastGoal": {
+        "kind": "GOAL",
+        "team": 2,
+        "minute": 84,
+        "second": 50,
+        "period": 2,
+        "sourceId": "c57d8e77-667a-4d49-9c2e-8a7db9717b38",
+        "homeGoalsBefore": 2,
+        "awayGoalsBefore": 3
+      },
+      "why": "6 goals, 1 penalty, 1 red card, 1 own goal; 8 bet stops in play"
+    },
+    {
+      "statsbombId": 3754348,
+      "date": "2016-01-23",
+      "home": "Norwich City",
+      "away": "Liverpool",
+      "homeGoals": 4,
+      "awayGoals": 5,
+      "closingOdds": [
+        4.28,
+        3.52,
+        1.99
+      ],
+      "counts": {
+        "goals": 9,
+        "penalties": 1,
+        "redCards": 0,
+        "ownGoals": 0
+      },
+      "lastGoal": {
+        "kind": "GOAL",
+        "team": 2,
+        "minute": 94,
+        "second": 17,
+        "period": 2,
+        "sourceId": "ca76acf0-9941-48a6-a5be-325d9044b5b4",
+        "homeGoalsBefore": 4,
+        "awayGoalsBefore": 4
+      },
+      "why": "9 goals, 1 penalty; 10 bet stops in play"
+    }
+  ]
+}

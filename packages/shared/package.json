@@ -3,11 +3,27 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./abi": "./src/abi/index.ts", "./db": "./src/db/index.ts" },
+  "exports": {
+    ".": "./src/index.ts",
+    "./abi": "./src/abi/index.ts",
+    "./db": "./src/db/index.ts"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "lint": "tsc --noEmit",
-    "abi": "node --experimental-strip-types scripts/gen-abi.ts"
+    "abi": "tsx scripts/gen-abi.ts"
+  },
+  "dependencies": {
+    "better-sqlite3": "13.2.0",
+    "viem": "2.58.10",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "24.19.4",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
   }
 }

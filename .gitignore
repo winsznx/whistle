@@ -36,3 +36,4 @@ dist/
 *.tsbuildinfo
 deployments/local.json
 backups/
+services/publisher/test/fixtures/statsbomb/events-*.json

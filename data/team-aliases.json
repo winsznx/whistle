@@ -1,0 +1,25 @@
+{
+  "description": "StatsBomb open-data team name -> football-data.co.uk CSV team name, Premier League 2015/16. Used to join a StatsBomb match to its closing-odds row by date and teams.",
+  "aliases": {
+    "AFC Bournemouth": "Bournemouth",
+    "Arsenal": "Arsenal",
+    "Aston Villa": "Aston Villa",
+    "Chelsea": "Chelsea",
+    "Crystal Palace": "Crystal Palace",
+    "Everton": "Everton",
+    "Leicester City": "Leicester",
+    "Liverpool": "Liverpool",
+    "Manchester City": "Man City",
+    "Manchester United": "Man United",
+    "Newcastle United": "Newcastle",
+    "Norwich City": "Norwich",
+    "Southampton": "Southampton",
+    "Stoke City": "Stoke",
+    "Sunderland": "Sunderland",
+    "Swansea City": "Swansea",
+    "Tottenham Hotspur": "Tottenham",
+    "Watford": "Watford",
+    "West Bromwich Albion": "West Brom",
+    "West Ham United": "West Ham"
+  }
+}

@@ -1,0 +1,144 @@
+{
+ "plays": [
+  {
+   "kind": "KICK_OFF",
+   "team": 0,
+   "homeGoals": 0,
+   "awayGoals": 0,
+   "minute": 0,
+   "second": 0,
+   "period": 1,
+   "periodMs": 0,
+   "sourceId": "5f6687f1-743a-4b9d-8199-14783ef40099"
+  },
+  {
+   "kind": "GOAL",
+   "team": 2,
+   "homeGoals": 0,
+   "awayGoals": 1,
+   "minute": 2,
+   "second": 53,
+   "period": 1,
+   "periodMs": 173532,
+   "sourceId": "1e97ea6d-3ccb-441c-b993-09accb4391d0"
+  },
+  {
+   "kind": "PENALTY_AWARDED",
+   "team": 1,
+   "homeGoals": 0,
+   "awayGoals": 1,
+   "minute": 19,
+   "second": 37,
+   "period": 1,
+   "periodMs": 1177260,
+   "sourceId": "0d322b42-e0a5-40f9-a549-63133f4eb921"
+  },
+  {
+   "kind": "PENALTY_SCORED",
+   "team": 1,
+   "homeGoals": 1,
+   "awayGoals": 1,
+   "minute": 20,
+   "second": 40,
+   "period": 1,
+   "periodMs": 1240477,
+   "sourceId": "4bdba452-1190-4aa4-a691-4043a1b3b852"
+  },
+  {
+   "kind": "RED_CARD",
+   "team": 1,
+   "homeGoals": 1,
+   "awayGoals": 1,
+   "minute": 36,
+   "second": 33,
+   "period": 1,
+   "periodMs": 2193367,
+   "sourceId": "b83d8629-1d7b-4d94-8bad-fd666e58af1b"
+  },
+  {
+   "kind": "GOAL",
+   "team": 1,
+   "homeGoals": 2,
+   "awayGoals": 1,
+   "minute": 39,
+   "second": 5,
+   "period": 1,
+   "periodMs": 2345277,
+   "sourceId": "b10b29d7-231f-427c-b015-de93b6442572"
+  },
+  {
+   "kind": "HALF_TIME",
+   "team": 0,
+   "homeGoals": 2,
+   "awayGoals": 1,
+   "minute": 49,
+   "second": 8,
+   "period": 1,
+   "periodMs": 2948448,
+   "sourceId": "f10875ab-f44e-42fc-ab88-74df2920ef2d"
+  },
+  {
+   "kind": "SECOND_HALF",
+   "team": 0,
+   "homeGoals": 2,
+   "awayGoals": 1,
+   "minute": 45,
+   "second": 0,
+   "period": 2,
+   "periodMs": 0,
+   "sourceId": "da6ae307-891a-4821-853d-4e8a79eba0e2"
+  },
+  {
+   "kind": "OWN_GOAL",
+   "team": 2,
+   "homeGoals": 2,
+   "awayGoals": 2,
+   "minute": 48,
+   "second": 8,
+   "period": 2,
+   "periodMs": 188333,
+   "sourceId": "250c62a3-4e00-4c5e-82ba-b4b40e95e865"
+  },
+  {
+   "kind": "GOAL",
+   "team": 2,
+   "homeGoals": 2,
+   "awayGoals": 3,
+   "minute": 60,
+   "second": 16,
+   "period": 2,
+   "periodMs": 916058,
+   "sourceId": "c51525d9-4b01-4e2c-9ba6-f9dc3f0d5131"
+  },
+  {
+   "kind": "GOAL",
+   "team": 2,
+   "homeGoals": 2,
+   "awayGoals": 4,
+   "minute": 84,
+   "second": 50,
+   "period": 2,
+   "periodMs": 2390441,
+   "sourceId": "c57d8e77-667a-4d49-9c2e-8a7db9717b38"
+  },
+  {
+   "kind": "FULL_TIME",
+   "team": 0,
+   "homeGoals": 2,
+   "awayGoals": 4,
+   "minute": 94,
+   "second": 2,
+   "period": 2,
+   "periodMs": 2942351,
+   "sourceId": "9a32cf22-6661-4759-a306-3c857d6bdf49"
+  }
+ ],
+ "periodDurationsMs": [
+  2948448,
+  2942351
+ ],
+ "finalScore": {
+  "home": 2,
+  "away": 4
+ }
+}

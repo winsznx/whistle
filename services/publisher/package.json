@@ -1,0 +1,33 @@
+{
+  "name": "@whistle/publisher",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "cli": "tsx src/cli.ts",
+    "serve": "tsx src/cli.ts serve",
+    "start": "tsx src/cli.ts serve",
+    "ops": "tsx src/ops.ts",
+    "data:fetch": "tsx src/data/fetch.ts",
+    "data:select": "tsx src/data/select.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@whistle/shared": "workspace:*",
+    "better-sqlite3": "13.2.0",
+    "pino": "10.4.0",
+    "tsx": "4.23.15",
+    "viem": "2.58.10",
+    "ws": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "24.19.4",
+    "@types/ws": "8.18.2",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}
