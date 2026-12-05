@@ -9,7 +9,7 @@ When a goal goes in, whoever sees it first can bet at the old price. Live sports
 A score feed on Unichain Sepolia posts every change in play and a heartbeat every second. A reactive contract on Reactive Network forwards both to markets on Base Sepolia and Unichain Sepolia. Your bet waits out a short bet delay and is matched only if a heartbeat proves play didn't change. If it did, your bet is voided and your stake comes back. If the heartbeats stop, nothing is matched. Whistle fails closed.
 
 <!-- evidence:live-links -->
-Live app: [whistle-ruby-one.vercel.app](https://whistle-ruby-one.vercel.app) · Video (2 min): [YouTube](https://youtu.be/9UuhV8SQ8ok) · Every transaction: [docs/TRANSACTIONS.md](docs/TRANSACTIONS.md)
+Live app: [whistle-ruby-one.vercel.app](https://whistle-ruby-one.vercel.app) · Video (3 min): [YouTube](https://youtu.be/9UuhV8SQ8ok) · Every transaction: [docs/TRANSACTIONS.md](docs/TRANSACTIONS.md)
 <!-- /evidence:live-links -->
 
 <!-- evidence:latency -->

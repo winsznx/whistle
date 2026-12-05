@@ -242,7 +242,7 @@ function conditionsLine(e: Evidence): string {
 function liveLinks(s: Sources): string {
   const live = s.liveUrl ? `[${new URL(s.liveUrl).host}](${s.liveUrl})` : "link added after the web deploy";
   const video = s.videoUrl ? `[YouTube](${s.videoUrl})` : "link added after upload";
-  return `Live app: ${live} · Video (2 min): ${video} · Every transaction: [docs/TRANSACTIONS.md](docs/TRANSACTIONS.md)`;
+  return `Live app: ${live} · Video (3 min): ${video} · Every transaction: [docs/TRANSACTIONS.md](docs/TRANSACTIONS.md)`;
 }
 
 function liveUrl(s: Sources): string {
