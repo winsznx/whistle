@@ -13,26 +13,26 @@ Live app: [whistle-ruby-one.vercel.app](https://whistle-ruby-one.vercel.app) · 
 <!-- /evidence:live-links -->
 
 <!-- evidence:latency -->
-N = 62 Plays and 470 heartbeats forwarded. Testnet, 2026-12-05 19:00:19 UTC to 2026-12-05 21:05:18 UTC, contracts at `8aef247510fc`. Bet delay W = 3,000 ms, clock allowance S = 500 ms, modelled feed lag L = 1,500 ms, heartbeat every 1,000 ms.
+N = 84 Plays and 3,307 heartbeats forwarded. Testnet, 2026-12-05 19:00:19 UTC to 2026-12-05 23:08:15 UTC, contracts at `c7f2f0e88976`. Bet delay W = 3,000 ms, clock allowance S = 500 ms, modelled feed lag L = 1,500 ms, heartbeat every 1,000 ms.
 
 | From the feed to the market (block time to block time, ms) | Event | N | p50 | p95 | p99 | max | missing |
 |---|---|---|---|---|---|---|---|
-| Unichain feed → Base Sepolia market | Play | 62 | 1,400 | 1,800 | 2,000 | 2,000 | 0 |
-| Unichain feed → Base Sepolia market | Heartbeat | 470 | 1,400 | 1,800 | 2,000 | 2,200 | 0 |
-| Unichain feed → Unichain Sepolia market | Play | 62 | 2,000 | 3,000 | 3,000 | 3,000 | 0 |
-| Unichain feed → Unichain Sepolia market | Heartbeat | 470 | 2,000 | 3,000 | 3,000 | 3,000 | 0 |
+| Unichain feed → Base Sepolia market | Play | 84 | 1,400 | 1,800 | 2,000 | 2,000 | 0 |
+| Unichain feed → Base Sepolia market | Heartbeat | 3,307 | 1,400 | 2,000 | 2,200 | 6,600 | 0 |
+| Unichain feed → Unichain Sepolia market | Play | 84 | 2,000 | 3,000 | 4,000 | 4,000 | 0 |
+| Unichain feed → Unichain Sepolia market | Heartbeat | 3,307 | 2,000 | 3,000 | 3,000 | 7,000 | 0 |
 <!-- /evidence:latency -->
 
 <!-- evidence:snipes -->
-N = 44 snipe attempts, settled bets only in PnL (USDC).
+N = 86 snipe attempts, settled bets only in PnL (USDC).
 
 | Courtside bot, same matches | snipes | voided | matched | pending | bot PnL | house or maker PnL |
 |---|---|---|---|---|---|---|
-| Whistle book (Base Sepolia) | 9 | 9 | 0 | 0 | 0.00 | 0.00 |
-| Whistle book (Unichain Sepolia) | 9 | 9 | 0 | 0 | 0.00 | 0.00 |
-| Whistle exchange (Base Sepolia) | 8 | 8 | 0 | 0 | 0.00 | 0.00 |
-| Control book, no bet delay (Base Sepolia) | 9 | 2 | 7 | 0 | +14.93 | -14.93 |
-| Control book, no bet delay (Unichain Sepolia) | 9 | 2 | 7 | 0 | +14.93 | -14.93 |
+| Whistle book (Base Sepolia) | 19 | 14 | 0 | 0 | 0.00 | 0.00 |
+| Whistle book (Unichain Sepolia) | 19 | 14 | 0 | 0 | 0.00 | 0.00 |
+| Whistle exchange (Base Sepolia) | 10 | 9 | 0 | 0 | 0.00 | 0.00 |
+| Control book, no bet delay (Base Sepolia) | 19 | 2 | 11 | 0 | +19.55 | -19.55 |
+| Control book, no bet delay (Unichain Sepolia) | 19 | 2 | 12 | 0 | +19.55 | -19.55 |
 <!-- /evidence:snipes -->
 
 Judging alone, with no wallet? [JUDGES.md](JUDGES.md) walks the whole loop on the live site in two minutes.
@@ -104,24 +104,24 @@ Sequences for a matched bet, a voided bet and the fail-closed path are in [docs/
 An honest bettor waits one bet delay plus one Reactive loop: `wait ≈ W + S + (feed block → reactive tx → destination callback)`. At Omni's ~1 s blocks with instant finality that loop fits inside the delays live venues already use. Remove Reactive and the Base Sepolia market never learns a score posted on Unichain Sepolia, so no bet can ever match.
 
 <!-- evidence:omni -->
-Testnet, 2026-12-05 19:00:19 UTC to 2026-12-05 21:05:18 UTC, contracts at `8aef247510fc`. Bet delay W = 3,000 ms, clock allowance S = 500 ms, modelled feed lag L = 1,500 ms, heartbeat every 1,000 ms.
+Testnet, 2026-12-05 19:00:19 UTC to 2026-12-05 23:08:15 UTC, contracts at `c7f2f0e88976`. Bet delay W = 3,000 ms, clock allowance S = 500 ms, modelled feed lag L = 1,500 ms, heartbeat every 1,000 ms.
 
 | Honest bettor wait, queued to matched (ms) | N | p50 | p95 | p99 | max |
 |---|---|---|---|---|---|
-| Base Sepolia | 0 | n/a | n/a | n/a | n/a |
-| Unichain Sepolia | 0 | n/a | n/a | n/a | n/a |
-| All chains | 0 | n/a | n/a | n/a | n/a |
+| Base Sepolia | 4 | 6,000 | 7,200 | 7,200 | 7,200 |
+| Unichain Sepolia | 4 | 7,000 | 8,000 | 8,000 | 8,000 |
+| All chains | 8 | 7,000 | 8,000 | 8,000 | 8,000 |
 
 | Bet stop, true event to market closed (ms) | N | p50 | p95 | p99 | max |
 |---|---|---|---|---|---|
-| True event to bet stop on Base Sepolia | 9 | 3,929 | 4,975 | 4,975 | 4,975 |
-| True event to bet stop on Unichain Sepolia | 9 | 4,457 | 5,375 | 5,375 | 5,375 |
+| True event to bet stop on Base Sepolia | 21 | 3,809 | 4,950 | 4,975 | 4,975 |
+| True event to bet stop on Unichain Sepolia | 21 | 4,457 | 6,408 | 7,408 | 7,408 |
 
 | Same loop at ~7 s Reactive blocks (modelled, not measured) | Omni, measured p50 | Legacy, modelled |
 |---|---|---|
 | Feed → Base Sepolia relay | 1,400 | 4,400 |
-| Honest bettor wait (Base Sepolia) | n/a | n/a |
-| Bet stop (Base Sepolia) | 3,929 | 6,929 |
+| Honest bettor wait (Base Sepolia) | 6,000 | 9,000 |
+| Bet stop (Base Sepolia) | 3,809 | 6,809 |
 
 Model: legacy = measured p50 + (B_legacy - B_omni) / 2, with B_legacy = 7000 ms and B_omni = 1000 ms.
 <!-- /evidence:omni -->
@@ -187,9 +187,9 @@ One Play, from the feed transaction to both relays.
 The full tables (hop latency, bet stop latency, honest wait, snipes per market, fail-closed tests, the legacy model and every miss) are in [docs/EVIDENCE.md](docs/EVIDENCE.md) and on the live site's Proof page. Every transaction is in [docs/TRANSACTIONS.md](docs/TRANSACTIONS.md).
 
 <!-- evidence:proof -->
-Generated 2026-12-05 21:07:14 UTC from 12 runs: 62 Plays and 470 heartbeats forwarded, 71 bets and takes, 3 fail-closed tests.
+Generated 2026-12-05 23:21:04 UTC from 13 runs: 84 Plays and 3,307 heartbeats forwarded, 99 bets and takes, 3 fail-closed tests.
 
-No misses recorded in these runs.
+1 misses: 1 TICK_OUT_OF_ORDER. Each one is listed with its transaction and cause in [docs/EVIDENCE.md](docs/EVIDENCE.md).
 <!-- /evidence:proof -->
 
 ## Run it locally
