@@ -144,6 +144,8 @@ export function ExchangePanel({ chainId, matchId, home, away, outcome, onOutcome
       { chainId, address: exchange, abi: whistleExchangeAbi, functionName: "offersOf", args: [wallet.address ?? zeroAddress] },
       { chainId, address: exchange, abi: whistleExchangeAbi, functionName: "reclaimable", args: [wallet.address ?? zeroAddress] },
       { chainId, address: contracts.usdc ?? zeroAddress, abi: erc20Abi, functionName: "allowance", args: [wallet.address ?? zeroAddress, exchange] },
+      { chainId, address: exchange, abi: whistleExchangeAbi, functionName: "queuedBy", args: [matchId, wallet.address ?? zeroAddress] },
+      { chainId, address: exchange, abi: whistleExchangeAbi, functionName: "maxQueuedPerAccount" },
     ],
     query: { enabled: deployed && wallet.address !== null, refetchInterval: 3_000 },
   });
@@ -152,6 +154,9 @@ export function ExchangePanel({ chainId, matchId, home, away, outcome, onOutcome
   const myOffers = useOffers(chainId, mine.data?.[0], deployed && wallet.address !== null);
   const reclaimable = mine.data?.[1] ?? 0n;
   const allowance = mine.data?.[2] ?? null;
+  const queuedByMe = mine.data?.[3] ?? null;
+  const maxQueued = mine.data?.[4] ?? null;
+  const queueFull = queuedByMe !== null && maxQueued !== null && queuedByMe >= BigInt(maxQueued);
 
   const [makerSide, setMakerSide] = useState<OfferSide>("LAY");
   const [oddsInput, setOddsInput] = useState("2.00");
@@ -244,6 +249,7 @@ export function ExchangePanel({ chainId, matchId, home, away, outcome, onOutcome
       await sendTx((w) => w({ chainId, address: exchangeAddress, abi: whistleExchangeAbi, functionName: "take", args: [selected.id, takeSize, selected.odds] }), chainId);
       toast.push("info", `Take queued at ${fmtOdds(selected.odds)}. It matches after the bet delay unless play changes.`);
       setSelectedOffer(null);
+      void mine.refetch();
     } catch (error) {
       errorToast(error, "The take");
     } finally {
@@ -356,10 +362,24 @@ export function ExchangePanel({ chainId, matchId, home, away, outcome, onOutcome
               "Enter a stake."
             )}
           </p>
-          <button type="button" className="btn btn-primary" disabled={busy !== null || !open || takePays === null} onClick={takeOffer}>
-            {busy === "approve" ? "Approving…" : busy === "take" ? "Taking…" : wallet.readiness === "wrong-chain" ? `Switch to ${chainName(chainId)}` : allowance !== null && takePays !== null && allowance < takePays ? "Approve USDC" : "Take"}
+          <button type="button" className="btn btn-primary" disabled={busy !== null || !open || queueFull || takePays === null} onClick={takeOffer}>
+            {busy === "approve"
+              ? "Approving…"
+              : busy === "take"
+                ? "Taking…"
+                : wallet.readiness === "wrong-chain"
+                  ? `Switch to ${chainName(chainId)}`
+                  : queueFull
+                    ? "Queue limit reached"
+                    : allowance !== null && takePays !== null && allowance < takePays
+                      ? "Approve USDC"
+                      : "Take"}
           </button>
-          {!open ? <p className="text-[0.8125rem] text-muted">Market closed (bet stop).</p> : null}
+          {!open ? (
+            <p className="text-[0.8125rem] text-muted">Market closed (bet stop).</p>
+          ) : queueFull ? (
+            <p className="text-[0.8125rem] text-muted">You have {maxQueued} takes queued on this match. Wait for them to settle.</p>
+          ) : null}
         </div>
       ) : null}
 

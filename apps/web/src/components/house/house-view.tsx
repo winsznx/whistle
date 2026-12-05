@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { erc20Abi, parseUnits, zeroAddress } from "viem";
-import { useReadContracts } from "wagmi";
+import { useReadContract, useReadContracts } from "wagmi";
 import { CHAIN, USDC_DECIMALS } from "@whistle/shared";
 import { liquidityVaultAbi } from "@whistle/shared/abi";
 import { fetchEvidenceWithFallback, type SnipeRow } from "@/lib/api";
@@ -87,6 +87,15 @@ export function HouseView() {
   const allowance = d?.[6] ?? null;
   const balance = d?.[7] ?? null;
   const share = shares !== null && supply && supply > 0n ? (Number((shares * 1_000_000n) / supply) / 10_000) : null;
+  const position = useReadContract({
+    chainId: venue,
+    address: vault,
+    abi: liquidityVaultAbi,
+    functionName: "convertToAssets",
+    args: [shares ?? 0n],
+    query: { enabled: deployed && wallet.address !== null && shares !== null, refetchInterval: 6_000 },
+  });
+  const positionAssets = wallet.address ? (position.data ?? null) : null;
 
   const snipes = evidence.data?.evidence.snipes.rows ?? [];
   const whistle = snipeRow(snipes, venue, false);
@@ -172,7 +181,7 @@ export function HouseView() {
           </h2>
           {deployed && reads.isPending ? (
             <div className="mt-4 flex flex-col gap-3" aria-busy="true">
-              {[0, 1, 2, 3, 4, 5].map((i) => (
+              {[0, 1, 2, 3, 4, 5, 6].map((i) => (
                 <span key={i} aria-hidden className="skeleton block h-8" />
               ))}
             </div>
@@ -184,10 +193,15 @@ export function HouseView() {
                 </p>
               ) : null}
               <dl className="mt-2 divide-y divide-line">
-                <Stat label="Vault" value={`${usdc(totalAssets)} USDC`} />
+                <Stat label="Vault value" value={`${usdc(totalAssets)} USDC`} note="Includes settled results" />
                 <Stat label="Reserved for open bets" value={`${usdc(reserved)} USDC`} />
-                <Stat label="Free to withdraw" value={`${usdc(free)} USDC`} />
-                <Stat label="Your share" value={share !== null ? percent(share, 2) : "–"} note={wallet.address ? undefined : "Connect a wallet"} />
+                <Stat label="Free cash" value={`${usdc(free)} USDC`} note="Caps every withdrawal" />
+                <Stat
+                  label="Your position"
+                  value={positionAssets !== null ? `${usdc(positionAssets)} USDC` : "–"}
+                  note={wallet.address ? (share !== null ? `${percent(share, 2)} of the vault` : undefined) : "Connect a wallet"}
+                />
+                <Stat label="You can withdraw" value={wallet.address && maxWithdraw !== null ? `${usdc(maxWithdraw)} USDC` : "–"} note={wallet.address ? undefined : "Connect a wallet"} />
                 <Stat label="Snipes voided on this vault" value={whistle ? count(whistle.voided) : "–"} note={whistle ? `of ${count(whistle.attempted)} courtside bets` : "No runs recorded yet"} />
                 <Stat label="PnL since launch" value={whistle?.housePnl !== null && whistle?.housePnl !== undefined ? `${signedUsdc(whistle.housePnl)} USDC` : "–"} note="Settled bets in recorded runs" />
               </dl>

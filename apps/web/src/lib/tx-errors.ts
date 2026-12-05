@@ -1,7 +1,9 @@
 import { BaseError, ContractFunctionRevertedError, UserRejectedRequestError } from "viem";
 
 const REASONS: Record<string, string> = {
-  MarketClosed: "the market is closed (bet stop)",
+  MarketClosed: "the market is closed",
+  TooManyQueued: "you already have the most bets allowed queued on this match",
+  QueueFull: "this match has too many bets queued right now",
   PriceStale: "prices are updating",
   StakeOutOfRange: "the stake is outside the limits",
   OddsBelowMin: "the odds moved below your minimum",

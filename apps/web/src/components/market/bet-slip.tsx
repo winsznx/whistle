@@ -84,11 +84,13 @@ export function BetSlip({ chainId, matchId, home, away, outcome, phase, reads, p
     contracts: [
       { chainId, address: usdcToken, abi: erc20Abi, functionName: "allowance", args: [owner, book] },
       { chainId, address: usdcToken, abi: erc20Abi, functionName: "balanceOf", args: [owner] },
+      { chainId, address: book, abi: whistleBookAbi, functionName: "queuedBy", args: [matchId, owner] },
     ],
     query: { enabled: reads.deployed && wallet.address !== null, refetchInterval: 6_000 },
   });
   const allowance = balances.data?.[0] ?? null;
   const balance = balances.data?.[1] ?? null;
+  const queuedByMe = balances.data?.[2] ?? null;
 
   const trackedBet = useReadContract({
     chainId,
@@ -146,7 +148,9 @@ export function BetSlip({ chainId, matchId, home, away, outcome, phase, reads, p
   const stakeOutOfRange = stake === null || (params !== null && (stake < params.minStake || stake > params.maxStake));
   const aboveHouse = liability !== null && houseCover !== null && liability > houseCover;
   const pricesStale = quote !== null && quote.priceAgeMs > maxPriceAgeMs;
-  const marketOpen = phase === "open" && (quote?.open ?? false);
+  const mirrorFinal = reads.mirror?.status === "FINISHED" || reads.mirror?.status === "ABANDONED";
+  const marketOpen = phase === "open" && !mirrorFinal && (quote?.open ?? false);
+  const queueFull = params !== null && queuedByMe !== null && queuedByMe >= BigInt(params.maxQueuedPerAccount);
   const needsApproval = stake !== null && allowance !== null && allowance < stake;
   const insufficient = stake !== null && balance !== null && balance < stake;
   const busy = flow.kind === "approving" || flow.kind === "placing";
@@ -176,6 +180,9 @@ export function BetSlip({ chainId, matchId, home, away, outcome, phase, reads, p
   } else if (!marketOpen) {
     buttonLabel = phase === "stop" ? "Market closed (bet stop)" : "Market closed";
     disabledReason = phase === "stop" ? "Market closed (bet stop)." : "The market isn't taking bets right now.";
+  } else if (queueFull) {
+    buttonLabel = "Queue limit reached";
+    disabledReason = `You have ${params.maxQueuedPerAccount} bets queued on this match. Wait for them to settle.`;
   } else if (stakeOutOfRange) {
     buttonLabel = "Check the stake";
     disabledReason = `Enter a stake between ${usdc(params.minStake)} and ${usdc(params.maxStake)} USDC.`;

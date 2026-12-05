@@ -72,6 +72,35 @@ test.describe("bet slip", () => {
     await expect.poll(() => chain.sent.find((s) => s.functionName === "processQueue")?.gas ?? 0n).toBeGreaterThanOrEqual(3_000_000n);
   });
 
+  test("disabled: per-account queue limit reached", async ({ page, setup, chain }) => {
+    chain.markets.base.allowance[BOOK] = 10_000_000n;
+    chain.markets.base.queuedBy.book = 5n;
+    await setup({ wallet: true });
+    await page.goto(URL);
+    await connectWallet(page);
+    const slip = page.getByTestId("bet-slip");
+    await expect(slip.getByRole("button", { name: "Queue limit reached" })).toBeDisabled();
+    await expect(slip).toContainText("You have 5 bets queued on this match. Wait for them to settle.");
+  });
+
+  test("reverted with TooManyQueued is explained", async ({ page, setup, chain }) => {
+    chain.markets.base.allowance[BOOK] = 10_000_000n;
+    chain.revertNext = "TooManyQueued";
+    await setup({ wallet: true });
+    await page.goto(URL);
+    await connectWallet(page);
+    await page.getByTestId("bet-slip").getByRole("button", { name: "Place bet" }).click();
+    await expect(page.locator('[aria-live="polite"]')).toContainText("The bet didn't go through: you already have the most bets allowed queued on this match. No USDC moved.");
+  });
+
+  test("disabled: a finished mirror closes the market even if it still reads open", async ({ page, setup, chain }) => {
+    Object.assign(chain.markets.base.mirror, { status: 4, open: true });
+    await setup({ wallet: true });
+    await page.goto(URL);
+    await connectWallet(page);
+    await expect(page.getByTestId("bet-slip").getByRole("button", { name: "Market closed" })).toBeDisabled();
+  });
+
   test("rejected in the wallet", async ({ page, setup, chain }) => {
     chain.markets.base.allowance[BOOK] = 10_000_000n;
     chain.rejectNext = true;

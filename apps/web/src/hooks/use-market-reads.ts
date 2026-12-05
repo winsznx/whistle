@@ -37,6 +37,7 @@ export interface BookParams {
   betDelayMs: number;
   skewMs: number;
   maxWaitMs: number;
+  maxQueuedPerAccount: number;
 }
 
 export function useMarketReads(chainId: VenueId, matchId: number, enabled = true) {
@@ -73,6 +74,7 @@ export function useMarketReads(chainId: VenueId, matchId: number, enabled = true
       { chainId, address: book, abi: whistleBookAbi, functionName: "betDelayMs" },
       { chainId, address: book, abi: whistleBookAbi, functionName: "skewMs" },
       { chainId, address: book, abi: whistleBookAbi, functionName: "maxWaitMs" },
+      { chainId, address: book, abi: whistleBookAbi, functionName: "maxQueuedPerAccount" },
     ],
     query: { enabled: on, staleTime: 60_000, refetchInterval: 60_000 },
   });
@@ -118,6 +120,7 @@ export function useMarketReads(chainId: VenueId, matchId: number, enabled = true
           betDelayMs: Number(p[4]),
           skewMs: Number(p[5]),
           maxWaitMs: Number(p[6]),
+          maxQueuedPerAccount: Number(p[7]),
         }
       : null;
     return {

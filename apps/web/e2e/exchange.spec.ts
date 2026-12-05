@@ -35,6 +35,19 @@ test.describe("exchange panel", () => {
     await expect(page.getByText("Your offer is withdrawn automatically on the next goal, card, penalty or VAR check.")).toBeVisible();
   });
 
+  test("take is disabled at the per-account queue limit", async ({ page, setup, chain }) => {
+    chain.markets.base.offers.set(1n, offer({ odds: 24_000 }));
+    chain.markets.base.queuedBy.exchange = 5n;
+    await setup({ wallet: true });
+    await page.goto(URL);
+    await connectWallet(page);
+    await page.getByRole("tab", { name: "Exchange" }).click();
+    await page.getByRole("group", { name: "Ladder for Bayer Leverkusen" }).getByRole("button", { name: /2\.40/ }).click();
+    const take = page.getByTestId("take-form");
+    await expect(take.getByRole("button", { name: "Queue limit reached" })).toBeDisabled();
+    await expect(take).toContainText("You have 5 takes queued on this match. Wait for them to settle.");
+  });
+
   test("live ladder and take form", async ({ page, setup, chain }) => {
     chain.markets.base.offers.set(1n, offer({ odds: 24_000 }));
     chain.markets.base.offers.set(2n, offer({ odds: 23_600, persistence: 1 }));

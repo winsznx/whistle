@@ -75,6 +75,9 @@ export interface MarketMock {
   /** What a newly placed bet becomes after `settleAfterPolls` reads of getBet. */
   nextBetResult: "MATCHED" | "VOIDED_PLAY" | "VOIDED_TIMEOUT" | "QUEUED";
   settleAfterPolls: number;
+  /** `queuedBy(matchId, wallet)` on the book and on the exchange. */
+  queuedBy: { book: bigint; exchange: bigint };
+  maxQueuedPerAccount: number;
 }
 
 export interface ChainMock {
@@ -112,6 +115,8 @@ export function defaultMarket(): MarketMock {
     proxyReserves: 61_000_000_000_000_000n,
     nextBetResult: "MATCHED",
     settleAfterPolls: 4,
+    queuedBy: { book: 0n, exchange: 0n },
+    maxQueuedPerAccount: 5,
   };
 }
 
@@ -227,6 +232,10 @@ function callMarket(ctx: CallContext, to: string, data: Hex, simulate: boolean):
         return encode(whistleBookAbi as Abi, functionName, m.params.maxWaitMs);
       case "betsOf":
         return encode(whistleBookAbi as Abi, functionName, m.betsOf);
+      case "queuedBy":
+        return encode(whistleBookAbi as Abi, functionName, m.queuedBy.book);
+      case "maxQueuedPerAccount":
+        return encode(whistleBookAbi as Abi, functionName, m.maxQueuedPerAccount);
       case "voidedPlayChangedCount":
         return encode(whistleBookAbi as Abi, functionName, 58n);
       case "getBet": {
@@ -294,6 +303,10 @@ function callMarket(ctx: CallContext, to: string, data: Hex, simulate: boolean):
         return encode(whistleExchangeAbi as Abi, functionName, [...m.offers.entries()].filter(([, o]) => o.maker.toLowerCase() === String(a[0]).toLowerCase()).map(([id]) => id));
       case "reclaimable":
         return encode(whistleExchangeAbi as Abi, functionName, m.reclaimable);
+      case "queuedBy":
+        return encode(whistleExchangeAbi as Abi, functionName, m.queuedBy.exchange);
+      case "maxQueuedPerAccount":
+        return encode(whistleExchangeAbi as Abi, functionName, m.maxQueuedPerAccount);
       case "postOffer":
       case "take":
         return encode(whistleExchangeAbi as Abi, functionName, 1n);

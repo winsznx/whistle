@@ -55,9 +55,9 @@ test.describe("house", () => {
     await page.goto(`${DEPLOYED_APP}/house`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Be the other side of every book bet");
     const house = page.getByTestId("house");
-    await expect(house).toContainText("Vault112.40 USDC");
+    await expect(house).toContainText("Vault value112.40 USDC");
     await expect(house).toContainText("Reserved for open bets18.25 USDC");
-    await expect(house).toContainText("Free to withdraw94.15 USDC");
+    await expect(house).toContainText("Free cash94.15 USDC");
     await expect(house).toContainText("Snipes voided on this vault58");
     await expect(house).toContainText("PnL since launch+1.20 USDC");
     await expect(page.getByTestId("control-card")).toContainText("PnL −98.40 USDC · 62 snipes matched");
@@ -88,6 +88,8 @@ test.describe("house", () => {
     await connectWallet(page);
     const input = page.getByLabel("Withdraw (USDC)");
     await expect(page.getByText("You can withdraw up to 3.00 USDC now.")).toBeVisible();
+    await expect(page.getByTestId("house")).toContainText("Your position3.01 USDC");
+    await expect(page.getByTestId("house")).toContainText("You can withdraw3.00 USDC");
     await input.fill("5");
     await expect(page.getByText("Withdrawals above free balance wait until open bets settle.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Withdraw", exact: true })).toBeDisabled();
