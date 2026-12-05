@@ -22,10 +22,11 @@ export class BlockTimeResolver {
   async blockMs(entry: RawLog): Promise<number> {
     if (this.hasMsTimestamps) {
       const fromLog = hexToNumberSafe(entry.blockTimestampMs);
-      if (fromLog !== null) return fromLog;
+      if (fromLog) return fromLog;
     } else {
+      // Lasna returns `blockTimestamp: "0x0"` on every log, so zero means absent and the header is read instead.
       const seconds = hexToNumberSafe(entry.blockTimestamp);
-      if (seconds !== null) return seconds * 1000;
+      if (seconds) return seconds * 1000;
     }
     const blockNumber = Number.parseInt(entry.blockNumber, 16);
     return this.headerMs(blockNumber);
