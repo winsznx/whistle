@@ -11,6 +11,7 @@ import {
 } from "viem";
 import {
   CHAIN,
+  errorText,
   PLAY_KINDS,
   VOID_REASONS,
   matchStatusName,
@@ -111,7 +112,7 @@ export class EventRecorder {
         try {
           this.handle(item, seenMs, originByTx);
         } catch (err) {
-          this.log.error({ err: String(err), tx: item.tx, role: item.contract.role }, "failed to record log");
+          this.log.error({ err: errorText(err), tx: item.tx, role: item.contract.role }, "failed to record log");
           throw err;
         }
       }
@@ -232,6 +233,14 @@ export class EventRecorder {
         chainId,
         kind: "MARKET_CALL_FAILED",
         detail: `relay call to market ${ev.args.market} (selector ${ev.args.selector}) failed in tx ${item.tx}`,
+        atMs: item.blockMs,
+      });
+    } else if (ev.eventName === "TickOutOfOrder") {
+      this.store.insertMiss({
+        originTx: hash32(ev.args.originTxHash),
+        chainId,
+        kind: "TICK_OUT_OF_ORDER",
+        detail: `match ${ev.args.matchId} heartbeat for play number ${ev.args.seq} published at ${ev.args.gotPublisherMs} ms arrived after one published at ${ev.args.lastTickPublisherMs} ms; the relay skipped it (tx ${item.tx})`,
         atMs: item.blockMs,
       });
     } else if (ev.eventName === "SeqAdoptedFromTick") {

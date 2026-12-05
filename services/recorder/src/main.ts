@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Logger } from "pino";
 import { createPublicClient, http, type Address, type PublicClient } from "viem";
-import { CHAIN, botTagFor, loadDeployments, redactUrls, resolveFromAncestors, type Deployments } from "@whistle/shared";
+import { CHAIN, botTagFor, errorText, loadDeployments, resolveFromAncestors, type Deployments } from "@whistle/shared";
 import { openDb } from "@whistle/shared/db";
 import { BlockTimeResolver } from "./block-time.js";
 import { loadConfig, type RecorderConfig } from "./config.js";
@@ -157,7 +157,7 @@ class RecorderRuntime {
       setInterval(() => {
         refreshScannedHeads()
           .then(() => misses.check(Date.now()))
-          .catch((err: unknown) => this.log.error({ err: redactUrls(String(err)) }, "miss check failed"));
+          .catch((err: unknown) => this.log.error({ err: errorText(err) }, "miss check failed"));
       }, MISS_CHECK_MS),
     );
     const sampler = new HealthSampler({
@@ -168,7 +168,7 @@ class RecorderRuntime {
       log: this.log,
     });
     const sample = (): void => {
-      sampler.sampleOnce().catch((err: unknown) => this.log.warn({ err: String(err) }, "health sampler failed"));
+      sampler.sampleOnce().catch((err: unknown) => this.log.warn({ err: errorText(err) }, "health sampler failed"));
     };
     sample();
     this.timers.push(setInterval(sample, this.config.RECORDER_HEALTH_MS));

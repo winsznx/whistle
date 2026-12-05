@@ -172,6 +172,22 @@ export class FakeParams implements ParamsReader {
   }
 }
 
+export function testConfig(overrides: Partial<AppDeps["config"]> = {}): AppDeps["config"] {
+  return {
+    WEB_ORIGIN: "https://whistle.example",
+    NODE_ENV: "production",
+    RATE_LIMIT_PER_MIN: 60,
+    MAX_STREAMS_PER_IP: 5,
+    MAX_STREAMS_TOTAL: 200,
+    STREAM_CONNECTS_PER_MIN: 20,
+    GUIDED_COOLDOWN_MS: 90_000,
+    GUIDED_PER_IP_MS: 180_000,
+    GIT_COMMIT: "abc",
+    LOG_LEVEL: "silent",
+    ...overrides,
+  };
+}
+
 export interface TestApp {
   app: Awaited<ReturnType<typeof buildApp>>;
   db: Db;
@@ -188,18 +204,7 @@ export async function testApp(overrides: Partial<AppDeps> = {}, prepare: (db: Db
   const publisher = new FakePublisher();
   const app = await buildApp({
     db,
-    config: {
-      WEB_ORIGIN: "https://whistle.example",
-      NODE_ENV: "production",
-      RATE_LIMIT_PER_MIN: 60,
-      MAX_STREAMS_PER_IP: 5,
-      MAX_STREAMS_TOTAL: 200,
-      STREAM_CONNECTS_PER_MIN: 20,
-      GUIDED_COOLDOWN_MS: 90_000,
-      GUIDED_PER_IP_MS: 180_000,
-      GIT_COMMIT: "abc",
-      LOG_LEVEL: "silent",
-    },
+    config: testConfig(),
     deployments: () => deployments(),
     publisher,
     params: new FakeParams(),

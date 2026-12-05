@@ -115,6 +115,26 @@ describe("evidence builder on a seeded database", () => {
     ]);
   });
 
+  it("states timestamp precision and bias next to every hop that touches a whole-second chain", () => {
+    const precision = (id: string) => row(e.hopLatency.rows, id, "tick")?.precision ?? "";
+    const md = evidenceMarkdown(e);
+    expect({
+      sToMs: precision("feed_to_relay_base"),
+      sToS: precision("feed_to_reactive"),
+      stopUnichain: e.betStop.rows.find((r) => r.chainId === 1301)?.precision,
+      stopBase: e.betStop.rows.find((r) => r.chainId === 84532)?.precision,
+      column: md.includes("| missing | Precision |"),
+      note: md.includes("never refined to ms"),
+    }).toEqual({
+      sToMs: "1 s: start is a whole-second block time, so values read 0 to 1 s high",
+      sToS: "1 s: both ends are whole-second block times, each value is within 1 s either way, no net bias",
+      stopUnichain: "1 s: end is a whole-second block time, so values read 0 to 1 s low",
+      stopBase: "1 ms",
+      column: true,
+      note: true,
+    });
+  });
+
   it("measures bet stop from the true event to the closing Play on each relay", () => {
     expect(e.betStop.rows.map((r) => [r.chainId, r.n, r.p50])).toEqual([
       [84532, 1, 3_300],

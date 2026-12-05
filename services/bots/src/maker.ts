@@ -1,6 +1,6 @@
 import type { Logger } from "pino";
 import type { LocalAccount } from "viem";
-import type { MarketChainId } from "@whistle/shared";
+import { errorText, type MarketChainId } from "@whistle/shared";
 import type { BotsStore } from "./bots-store.js";
 import { MATCH_STATUS, TxRejected, type MarketOps } from "./market-ops.js";
 import { makerEscrow, makerQuotes, SIDE, sizeForBudget, USDC, type Quote } from "./strategy.js";
@@ -56,7 +56,7 @@ export class Maker {
       if (this.running) return;
       this.running = true;
       this.maintainOnce()
-        .catch((err: unknown) => this.opts.log.warn({ bot: "maker", err: String(err) }, "maker loop failed"))
+        .catch((err: unknown) => this.opts.log.warn({ bot: "maker", err: errorText(err) }, "maker loop failed"))
         .finally(() => {
           this.running = false;
         });

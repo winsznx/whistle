@@ -1,6 +1,16 @@
 import type { Hex } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NonceManager, TxRevertedError, type ChainIo, type Fees, type Receipt, type SignedSend } from "../src/chain/nonce-manager.js";
+import {
+  NonceManager,
+  PublisherHaltedError,
+  TxRevertedError,
+  TxStuckError,
+  type ChainIo,
+  type Fees,
+  type NonceManagerOptions,
+  type Receipt,
+  type SignedSend,
+} from "../src/chain/nonce-manager.js";
 
 const FEED = "0x00000000000000000000000000000000000000f1" as const;
 
@@ -53,6 +63,15 @@ function job(label: string, data: Hex, lane: "ordered" | "tick" = "ordered", onB
     },
   };
 }
+
+const FAST_GIVE_UP: NonceManagerOptions = {
+  pollMs: 250,
+  replaceAfterMs: 3_000,
+  bumpPercent: 20,
+  maxReplacements: 3,
+  giveUpAfterMs: 20_000,
+  cancelTimeoutMs: 10_000,
+};
 
 describe("nonce manager", () => {
   beforeEach(() => {
@@ -165,5 +184,78 @@ describe("nonce manager", () => {
     const nm = new NonceManager(io);
     expect(await nm.submit({ label: "empty tick", lane: "tick", build: () => null })).toBeNull();
     expect(io.sent).toHaveLength(0);
+  });
+
+  it("cancels a nonce stuck past the give-up time with a pricier self-transfer before sending the next job", async () => {
+    // #given
+    const io = new FakeIo();
+    io.autoMineAfter = null;
+    const resolved = vi.fn();
+    const nm = new NonceManager(io, FAST_GIVE_UP, undefined, undefined, undefined, resolved);
+    const stuck = nm.submit(job("play", "0x01")).catch((err: unknown) => err);
+    const next = nm.submit(job("next", "0x02"));
+
+    // #when
+    await vi.advanceTimersByTimeAsync(20_500);
+    const cancel = io.sent.at(-1)!;
+    const sentBeforeCancelMined = io.sent.map((s) => s.data);
+    io.mine(cancel.hash);
+    await vi.advanceTimersByTimeAsync(500);
+    io.autoMineAfter = 1;
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    // #then
+    const lastAttempt = io.sent[3]!;
+    expect({
+      cancel: { to: cancel.to, data: cancel.data, nonce: cancel.nonce, gas: cancel.gas, pricier: cancel.maxFeePerGas > lastAttempt.maxFeePerGas },
+      noLaterJobBeforeCancel: sentBeforeCancelMined.includes("0x02"),
+      stuck: (await stuck) instanceof TxStuckError,
+      next: (await next)?.nonce,
+      resolution: resolved.mock.calls[0]?.[0],
+    }).toEqual({
+      cancel: { to: io.address, data: "0x", nonce: 7, gas: 21_000n, pricier: true },
+      noLaterJobBeforeCancel: false,
+      stuck: true,
+      next: 8,
+      resolution: "cancelled",
+    });
+  });
+
+  it("reports the original attempt as included when it lands while the cancel is pending", async () => {
+    const io = new FakeIo();
+    io.autoMineAfter = null;
+    const resolved = vi.fn();
+    const nm = new NonceManager(io, FAST_GIVE_UP, undefined, undefined, undefined, resolved);
+    const pending = nm.submit(job("play", "0x01"));
+    await vi.advanceTimersByTimeAsync(20_500);
+    io.mine(io.sent[0]!.hash);
+    await vi.advanceTimersByTimeAsync(500);
+    expect([(await pending)?.hash, resolved.mock.calls[0]?.[0]]).toEqual([io.sent[0]!.hash, "included_late"]);
+  });
+
+  it("halts and refuses every later job when neither the job nor the cancel consumes the nonce", async () => {
+    // #given
+    const io = new FakeIo();
+    io.autoMineAfter = null;
+    const resolved = vi.fn();
+    const nm = new NonceManager(io, FAST_GIVE_UP, undefined, undefined, undefined, resolved);
+    const stuck = nm.submit(job("play", "0x01")).catch((err: unknown) => err);
+    const queued = nm.submit(job("queued", "0x02")).catch((err: unknown) => err);
+
+    // #when
+    await vi.advanceTimersByTimeAsync(40_000);
+    const sends = io.sent.length;
+    const later = await nm.submit(job("later", "0x03")).catch((err: unknown) => err);
+
+    // #then
+    expect({
+      stuck: (await stuck) instanceof PublisherHaltedError,
+      queued: (await queued) instanceof PublisherHaltedError,
+      later: later instanceof PublisherHaltedError,
+      laterSent: io.sent.length > sends,
+      neverSentQueued: io.sent.some((s) => s.data === "0x02"),
+      halted: nm.snapshot().halted,
+      resolution: resolved.mock.calls[0]?.[0],
+    }).toEqual({ stuck: true, queued: true, later: true, laterSent: false, neverSentQueued: false, halted: true, resolution: "halted" });
   });
 });

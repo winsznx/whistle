@@ -1,6 +1,6 @@
 import type { Logger } from "pino";
 import type { Address, LocalAccount } from "viem";
-import { CHAIN, CHAINS, type GuidedStartMessage, type MarketChainId, type TruthEvent } from "@whistle/shared";
+import { CHAIN, CHAINS, errorText, type GuidedStartMessage, type MarketChainId, type TruthEvent } from "@whistle/shared";
 import type { BotsStore } from "./bots-store.js";
 import { TxRejected, type MarketOps, type PendingTx } from "./market-ops.js";
 import { favourableOutcome, MIN_ODDS, positiveAmount, scaleStake, USDC, type OutcomeIndex } from "./strategy.js";
@@ -97,13 +97,34 @@ export class Courtside {
   async onTruth(event: TruthEvent): Promise<SnipeOutcome[]> {
     const outcome = favourableOutcome(event.playKind, event.team);
     if (outcome === null) return [];
+    const targets = this.targets();
+    const rooms = Promise.all(targets.map((t) => this.queueRoom(t, event.matchId)));
     const wait = event.trueMs + (this.opts.delayMs ?? 300) - this.now();
     if (wait > 0) await this.sleep(wait);
-    const targets = this.targets();
-    const sends = targets.map((t) => this.snipe(t, event, outcome));
+    const room = await rooms;
+    const sends = targets.map((t, i) => {
+      if ((room[i] ?? 1) > 0) return this.snipe(t, event, outcome);
+      this.opts.log.warn({ bot: "courtside", target: t.label, matchId: event.matchId }, "queue limit per account reached, snipe skipped");
+      return Promise.resolve(null);
+    });
     const results = await Promise.all(sends);
-    this.refreshBalances().catch((err: unknown) => this.opts.log.warn({ bot: "courtside", err: String(err) }, "balance refresh failed"));
+    this.refreshBalances().catch((err: unknown) => this.opts.log.warn({ bot: "courtside", err: errorText(err) }, "balance refresh failed"));
     return results.filter((r): r is SnipeOutcome => r !== null);
+  }
+
+  /**
+   * Queue slots left for this bot, read during the reaction delay so the snipe itself is not slowed. An unreadable
+   * count does not block the snipe; the market still enforces its limit.
+   */
+  private async queueRoom(t: Target, matchId: number): Promise<number | null> {
+    const ops = this.opts.ops.get(t.chainId);
+    if (!ops) return null;
+    try {
+      return await ops.queueRoom(t.address, t.kind === "exchange" ? "exchange" : "book", matchId, this.opts.account.address);
+    } catch (err) {
+      this.opts.log.warn({ bot: "courtside", target: t.label, err: errorText(err) }, "queue room read failed");
+      return null;
+    }
   }
 
   private async snipe(t: Target, event: TruthEvent, outcome: OutcomeIndex): Promise<SnipeOutcome | null> {

@@ -52,6 +52,8 @@ export class FakeOps implements MarketOps {
   betStates = new Map<bigint, number>();
   queued = new Map<string, number>();
   maxWait = 15_000;
+  /** Queue slots left per `market:matchId`; unset means the market's full allowance of 5. */
+  room = new Map<string, number>();
   private nextId = 1n;
 
   constructor(
@@ -137,6 +139,10 @@ export class FakeOps implements MarketOps {
 
   async queueLength(market: Address, _kind: QueueKind, matchId: number): Promise<number> {
     return this.queued.get(`${market.toLowerCase()}:${matchId}`) ?? 0;
+  }
+
+  async queueRoom(market: Address, _kind: QueueKind, matchId: number): Promise<number> {
+    return this.room.get(`${market.toLowerCase()}:${matchId}`) ?? 5;
   }
 
   async maxWaitMs(): Promise<number> {

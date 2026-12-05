@@ -1,19 +1,26 @@
-# Whistle backend on the shared VPS. Run from the repo root:
-#   docker compose -f ops/docker-compose.yml up -d --build
+# Whistle backend on the shared VPS. Run from the repo root, with the project env file for interpolation:
+#   docker compose -f ops/docker-compose.yml --env-file .env up -d --build
 # No host ports are published. The shared Caddy reaches the API as whistle-api:8080 on compose_default.
+#
+# No container gets the whole .env. Each service lists the variables it reads; a bare name passes the value from
+# the env file when it is set and leaves it unset otherwise, so the service's own default applies.
+# DEPLOYER_PRIVATE_KEY reaches no container. BOT_ADDRESSES and DEMO_ADDRESS are public addresses that
+# scripts/deploy-vps.sh derives from BOTS_MNEMONIC and DEMO_PRIVATE_KEY, so the recorder can tag bot bets
+# without holding keys.
 
 name: whistle
 
 x-node-service: &node-service
-  env_file: ../.env
   restart: unless-stopped
   init: true
   networks: [whistle]
-  volumes:
-    - whistle-data:/data
-    # Directory mount, so an rsync of testnet.json (write and rename) is visible after a restart.
-    - ../deployments:/app/deployments:ro
-    - ../data:/app/data:ro
+  read_only: true
+  # tsx keeps its transform cache under the OS temp dir.
+  tmpfs:
+    - /tmp:size=32m,mode=1777
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 128
   logging: &logging
     driver: json-file
     options:
@@ -24,10 +31,11 @@ x-node-env: &node-env
   NODE_ENV: production
   DATABASE_PATH: /data/whistle.sqlite
   DEPLOYMENTS_PATH: /app/deployments/testnet.json
-  PUBLISHER_INTERNAL_URL: http://whistle-publisher:8788
-  TRUTH_WS_URL: ws://whistle-publisher:8787/truth
   # Set by scripts/deploy-vps.sh so runs record the deployed commit (the image has no .git).
   GIT_COMMIT: ${GIT_COMMIT:-}
+
+# Directory mount, so an rsync of testnet.json (write and rename) is visible after a restart.
+x-deployments: &deployments ../deployments:/app/deployments:ro
 
 services:
   whistle-api:
@@ -42,6 +50,24 @@ services:
       <<: *node-env
       API_PORT: "8080"
       NODE_OPTIONS: --max-old-space-size=96
+      PUBLISHER_INTERNAL_URL: http://whistle-publisher:8788
+      OUTAGES_PATH: /app/docs/evidence/outages.json
+      INTERNAL_TOKEN:
+      WEB_ORIGIN:
+      BASE_SEPOLIA_RPC:
+      UNICHAIN_SEPOLIA_RPC:
+      RATE_LIMIT_PER_MIN:
+      MAX_STREAMS_PER_IP:
+      MAX_STREAMS_TOTAL:
+      STREAM_CONNECTS_PER_MIN:
+      GUIDED_COOLDOWN_MS:
+      GUIDED_PER_IP_MS:
+      LOG_LEVEL:
+    volumes:
+      - whistle-data:/data
+      - *deployments
+      # The operator's outage log (pnpm evidence outage start|end); missing it is logged, not fatal.
+      - ../docs/evidence:/app/docs/evidence:ro
     networks: [whistle, caddy]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/v1/healthz"]
@@ -64,6 +90,31 @@ services:
       # Reachable by the api and bots containers on the whistle network; no host port is published.
       PUBLISHER_BIND_HOST: 0.0.0.0
       DATA_DIR: /app/data
+      PUBLISHER_PRIVATE_KEY:
+      INTERNAL_TOKEN:
+      TRUTH_WS_TOKEN:
+      UNICHAIN_SEPOLIA_RPC:
+      BASE_SEPOLIA_RPC:
+      LASNA_RPC:
+      FEED_LAG_MS:
+      TICK_INTERVAL_MS:
+      REOPEN_DELAY_MS:
+      BET_DELAY_MS:
+      SKEW_MS:
+      GUIDED_BET_STAKE:
+      GUIDED_SNIPE_STAKE:
+      REPLAY_SCHEDULE_ENABLED:
+      SCHEDULE_GAP_MS:
+      DAILY_LREACT_BUDGET:
+      LIVE_ADAPTER_ENABLED:
+      FOOTBALL_DATA_API_KEY:
+      LIVE_COMPETITIONS:
+      LIVE_MAX_MATCHES:
+      LOG_LEVEL:
+    volumes:
+      - whistle-data:/data
+      - *deployments
+      - ../data:/app/data:ro
 
   whistle-recorder:
     <<: *node-service
@@ -76,6 +127,20 @@ services:
     environment:
       <<: *node-env
       NODE_OPTIONS: --max-old-space-size=128
+      UNICHAIN_SEPOLIA_RPC:
+      BASE_SEPOLIA_RPC:
+      LASNA_RPC:
+      BOT_ADDRESSES:
+      DEMO_ADDRESS:
+      RECORDER_BASE_POLL_MS:
+      RECORDER_OTHER_POLL_MS:
+      RECORDER_HEALTH_MS:
+      RECORDER_MISS_AFTER_MS:
+      RECORDER_MAX_RANGE:
+      LOG_LEVEL:
+    volumes:
+      - whistle-data:/data
+      - *deployments
 
   whistle-bots:
     <<: *node-service
@@ -89,6 +154,25 @@ services:
     environment:
       <<: *node-env
       NODE_OPTIONS: --max-old-space-size=96
+      TRUTH_WS_URL: ws://whistle-publisher:8787/truth
+      BOTS_MNEMONIC:
+      DEMO_PRIVATE_KEY:
+      TRUTH_WS_TOKEN:
+      BASE_SEPOLIA_RPC:
+      UNICHAIN_SEPOLIA_RPC:
+      HONEST_ENABLED:
+      COURTSIDE_ENABLED:
+      MAKER_ENABLED:
+      REFUNDER_ENABLED:
+      HONEST_MEAN_INTERVAL_MS:
+      COURTSIDE_DELAY_MS:
+      COURTSIDE_STAKE:
+      MAKER_SIZE:
+      MAKER_SPREAD_BPS:
+      LOG_LEVEL:
+    volumes:
+      - whistle-data:/data
+      - *deployments
 
   # Nightly online backup of the SQLite file (sqlite3 .backup is safe under WAL with live writers).
   whistle-backup:
@@ -102,6 +186,10 @@ services:
     user: "1000:1000"
     mem_limit: 32m
     network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 32
     environment:
       DATABASE_PATH: /data/whistle.sqlite
       BACKUP_DIR: /backups

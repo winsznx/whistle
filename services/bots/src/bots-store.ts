@@ -75,6 +75,12 @@ export class BotsStore {
       .all() as QueuedHead[];
   }
 
+  /** Local time the recorder last saved its scan cursor for a chain, or null if it never has. */
+  recorderCursorMs(chainId: number): number | null {
+    const v = this.db.prepare("SELECT updated_ms FROM recorder_cursors WHERE chain_id = ?").pluck().get(chainId);
+    return typeof v === "number" ? v : null;
+  }
+
   insertSnipe(snipe: NewSnipe): number {
     return insertSnipe(this.db, snipe);
   }

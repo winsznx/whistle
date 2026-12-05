@@ -1,7 +1,7 @@
 import type { Logger } from "pino";
 import { isAddress, isHex, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { botAccounts, CHAIN, type Deployments, type MarketChainId, type TruthMessage } from "@whistle/shared";
+import { botAccounts, CHAIN, errorText, type Deployments, type MarketChainId, type TruthMessage } from "@whistle/shared";
 import type { Db } from "@whistle/shared/db";
 import { BotsStore } from "./bots-store.js";
 import { ChainClient } from "./chain-client.js";
@@ -102,9 +102,9 @@ export class BotsRuntime {
         ...(this.opts.runId ? { runId: this.opts.runId } : {}),
       });
       this.courtside = courtside;
-      courtside.prepare().catch((err: unknown) => log.warn({ err: String(err) }, "courtside approvals failed"));
+      courtside.prepare().catch((err: unknown) => log.warn({ err: errorText(err) }, "courtside approvals failed"));
       const refresh = (): void => {
-        courtside.refreshBalances().catch((err: unknown) => log.warn({ err: String(err) }, "courtside balance refresh failed"));
+        courtside.refreshBalances().catch((err: unknown) => log.warn({ err: errorText(err) }, "courtside balance refresh failed"));
       };
       refresh();
       this.timers.push(setInterval(refresh, BALANCE_REFRESH_MS));
@@ -132,7 +132,7 @@ export class BotsRuntime {
         try {
           this.store.reconcileSnipes();
         } catch (err) {
-          log.warn({ err: String(err) }, "snipe reconcile failed");
+          log.warn({ err: errorText(err) }, "snipe reconcile failed");
         }
       }, RECONCILE_MS),
     );
@@ -141,7 +141,7 @@ export class BotsRuntime {
 
   handleTruth(message: TruthMessage): void {
     const { log } = this.opts;
-    const fail = (what: string) => (err: unknown) => log.error({ err: String(err), what }, "truth handler failed");
+    const fail = (what: string) => (err: unknown) => log.error({ err: errorText(err), what }, "truth handler failed");
     switch (message.type) {
       case "truth":
         if (this.opts.runId && message.runId !== this.opts.runId) return;

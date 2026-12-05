@@ -1,4 +1,4 @@
-import type { MatchStatusName, PlayKindName, RunMode, TeamCode } from "@whistle/shared";
+import { errorText, type MatchStatusName, type PlayKindName, type RunMode, type TeamCode } from "@whistle/shared";
 import { insertMatch, insertPlay, insertTick, setFeedBlockMs, setMatchStatus, type Db } from "@whistle/shared/db";
 import type { Address, Hex } from "viem";
 import {
@@ -128,6 +128,8 @@ export interface TickMeta {
   entries: TickEntry[];
 }
 
+const FINAL_PLAY_KINDS: ReadonlySet<PlayKindName> = new Set(["FULL_TIME", "ABANDONED"]);
+
 export function statusAfter(kind: PlayKindName, current: MatchStatusName): MatchStatusName {
   if (kind === "KICK_OFF" || kind === "SECOND_HALF") return "LIVE";
   if (kind === "HALF_TIME") return "HALF_TIME";
@@ -177,6 +179,34 @@ export class Publisher {
   /** Aligns the strictly increasing publisher clock with the feed's last accepted timestamp. */
   async init(): Promise<void> {
     if (this.deps.reader) this.lastTsMs = Math.max(this.lastTsMs, await this.deps.reader.lastPublisherTsMs());
+  }
+
+  /**
+   * Re-reads every live match from the feed and adopts the on-chain seq, status, open flag and score where they differ.
+   * Called after a stuck nonce is resolved, when a Play may or may not have landed.
+   */
+  async reconcileFromChain(): Promise<number> {
+    const reader = this.deps.reader;
+    if (!reader) return 0;
+    let changed = 0;
+    for (const match of this.matches.values()) {
+      const chain = await reader.matchState(match.matchId);
+      if (chain.seq === match.seq && chain.status === match.status && chain.open === match.open) continue;
+      this.log.warn(
+        { matchId: match.matchId, localSeq: match.seq, chainSeq: chain.seq, localStatus: match.status, chainStatus: chain.status },
+        "local match state differed from the feed; adopted the on-chain state",
+      );
+      match.seq = chain.seq;
+      match.status = chain.status;
+      match.open = chain.open;
+      match.homeGoals = chain.homeGoals;
+      match.awayGoals = chain.awayGoals;
+      match.minute = chain.minute;
+      setMatchStatus(this.deps.db, match.matchId, chain.status);
+      changed += 1;
+    }
+    this.lastTsMs = Math.max(this.lastTsMs, await reader.lastPublisherTsMs());
+    return changed;
   }
 
   get lastTickMs(): number | null {
@@ -307,6 +337,9 @@ export class Publisher {
   async postPlay(matchId: number, play: PlayInput): Promise<TxOutcome<PlayMeta>> {
     const match = this.matches.get(matchId);
     if (!match) throw new Error(`match ${matchId} is not live in this publisher`);
+    if (play.open && FINAL_PLAY_KINDS.has(play.kind)) {
+      throw new Error(`${play.kind} must close betting; the feed reverts OpenMismatch for open=true`);
+    }
     const sourceRef = sourceRefHash(play.sourceRef);
     this.playsInFlight.set(matchId, (this.playsInFlight.get(matchId) ?? 0) + 1);
     let outcome: TxOutcome<PlayMeta> | null;
@@ -403,7 +436,7 @@ export class Publisher {
           const status = await reader.mirrorStatus(chainId, matchId);
           if (status === null || FINAL_STATUSES.has(status)) waiting.delete(chainId);
         } catch (err) {
-          this.log.warn({ err: String(err), chainId, matchId }, "mirror read failed");
+          this.log.warn({ err: errorText(err), chainId, matchId }, "mirror read failed");
         }
       }
       if (waiting.size === 0) return;
@@ -416,7 +449,7 @@ export class Publisher {
           const outcome = await this.repostFinalPlay(matchId);
           this.log.warn({ matchId, chains: [...waiting], attempt, tx: outcome?.hash }, "final Play not mirrored, reposted");
         } catch (err) {
-          this.log.error({ err: String(err), matchId, attempt }, "repostFinalPlay failed");
+          this.log.error({ err: errorText(err), matchId, attempt }, "repostFinalPlay failed");
         }
       }
       await new Promise((resolve) => setTimeout(resolve, p.pollMs));
@@ -506,7 +539,7 @@ export class Publisher {
   tickNow(): Promise<void> | null {
     if (this.tickInFlight || this.tickable().length === 0) return null;
     this.tickInFlight = this.sendTick()
-      .catch((err: unknown) => this.log.error({ err: String(err) }, "heartbeat failed"))
+      .catch((err: unknown) => this.log.error({ err: errorText(err) }, "heartbeat failed"))
       .finally(() => {
         this.tickInFlight = null;
       });
@@ -568,6 +601,6 @@ export class Publisher {
     reader
       .blockTimestampMs(blockNumber)
       .then((ms) => setFeedBlockMs(this.deps.db, hash, ms))
-      .catch((err: unknown) => this.log.warn({ err: String(err), hash }, "could not read feed block time"));
+      .catch((err: unknown) => this.log.warn({ err: errorText(err), hash }, "could not read feed block time"));
   }
 }

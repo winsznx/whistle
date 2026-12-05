@@ -5,7 +5,7 @@ import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import { buildEvidence, hopMissing, hopSamples, readOutages, runScope, type EvidenceJson, type Outage } from "@whistle/evidence";
-import { summarize, type Deployments, type LatencyResponse, type TransactionsResponse } from "@whistle/shared";
+import { errorText, summarize, type Deployments, type LatencyResponse, type TransactionsResponse } from "@whistle/shared";
 import { getActiveGuidedRun, getGuidedRun, getLatestGuidedRun, type Db, type RunRow } from "@whistle/shared/db";
 import { clientKey } from "./client-key.js";
 import { allowedOrigins, type ApiConfig } from "./config.js";
@@ -72,7 +72,7 @@ function frame(event: Pick<StreamEvent, "id" | "type" | "data">): string {
 }
 
 /** Tailer events are shared by every subscriber and the replay ring, so each is serialized once. */
-function framer(): (event: StreamEvent) => string {
+export function framer(): (event: StreamEvent) => string {
   const framed = new WeakMap<StreamEvent, string>();
   return (event) => {
     let text = framed.get(event);
@@ -221,9 +221,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.code(result.created ? 201 : 200).send(result.run);
   });
 
-  app.get("/v1/guided-run/current", async () => {
+  // 204 rather than 404 when no run exists yet: browsers log every 404 as a console error, and the site polls this.
+  app.get("/v1/guided-run/current", async (_req, reply) => {
     const row = getActiveGuidedRun(deps.db) ?? getLatestGuidedRun(deps.db);
-    if (!row) throw notFound("guided run");
+    if (!row) return reply.code(204).send();
     return guidedRun(deps.db, row);
   });
 
@@ -325,7 +326,7 @@ export function outagesReader(path: string, warn: OutagesWarn): () => Outage[] {
     try {
       return readOutages(path);
     } catch (err) {
-      warn({ path, err: err instanceof Error ? err.message : String(err) }, "outages file unreadable; evidence lists no forced outages");
+      warn({ path, err: errorText(err) }, "outages file unreadable; evidence lists no forced outages");
       return [];
     }
   };

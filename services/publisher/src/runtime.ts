@@ -2,6 +2,7 @@ import { join } from "node:path";
 import {
   CHAIN,
   CHAINS,
+  errorText,
   loadDeployments,
   requireAddress,
   type Deployments,
@@ -93,8 +94,18 @@ export class Runtime {
     ];
     this.reader = new ViemChainReader(this.clients.unichain, feed, relays, houses);
     const io = new ViemChainIo(this.clients.unichain, CHAIN.unichainSepolia, config.PUBLISHER_PRIVATE_KEY as Hex);
-    this.nonceManager = new NonceManager(io, undefined, undefined, log.child({ component: "nonce" }), (label, nonce, hashes) =>
-      log.error({ alert: "publisher_tx_stuck", label, nonce, hashes }, "ALERT publisher transaction stuck after 3 replacements"),
+    this.nonceManager = new NonceManager(
+      io,
+      undefined,
+      undefined,
+      log.child({ component: "nonce" }),
+      (label, nonce, hashes) => log.error({ alert: "publisher_tx_stuck", label, nonce, hashes }, "ALERT publisher transaction stuck after 3 replacements"),
+      (resolution, label, nonce) => {
+        log.warn({ resolution, label, nonce }, "stuck nonce resolved; reconciling match state from the feed");
+        this.publisher
+          .reconcileFromChain()
+          .catch((err: unknown) => log.error({ err: errorText(err) }, "could not reconcile match state from the feed"));
+      },
     );
     this.publisher = new Publisher({
       submitter: this.nonceManager,
@@ -190,7 +201,7 @@ export class Runtime {
       try {
         await this.resumeMatch(row);
       } catch (err) {
-        this.log.error({ err: String(err), matchId: row.id }, "could not resume match");
+        this.log.error({ err: errorText(err), matchId: row.id }, "could not resume match");
       }
     }
   }
@@ -261,7 +272,7 @@ export class Runtime {
     const last = plays.at(-1)?.source_ref ?? "";
     void runner
       .resume({ runId, matchId: row.id, lastSourceRef: last })
-      .catch((err: unknown) => this.log.error({ err: String(err), matchId: row.id }, "resumed replay failed"))
+      .catch((err: unknown) => this.log.error({ err: errorText(err), matchId: row.id }, "resumed replay failed"))
       .finally(() => this.replays.delete(runner));
   }
 
@@ -294,7 +305,7 @@ export class Runtime {
         const timeline = buildTimeline(await this.loadMapped(match), { ...DEFAULT_TIMELINE_OPTIONS, mode: "windows" });
         estimates.set(match.statsbombId, estimateTxCount(timeline, this.config.TICK_INTERVAL_MS));
       }),
-    ).catch((err: unknown) => this.log.warn({ err: String(err) }, "could not precompute replay estimates"));
+    ).catch((err: unknown) => this.log.warn({ err: errorText(err) }, "could not precompute replay estimates"));
     return this.scheduler;
   }
 
@@ -302,7 +313,7 @@ export class Runtime {
     const tx = this.nonceManager.snapshot();
     const guidedId = this.conductor.current;
     return {
-      ok: true,
+      ok: !tx.halted,
       publisher: this.nonceManager.address,
       nowMs: Date.now(),
       liveMatches: this.publisher.liveMatches().map((m) => ({

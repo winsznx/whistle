@@ -60,6 +60,13 @@ describe("honest bettor", () => {
     expect(uni.sent[0]?.args).toEqual({ offerId: 11n, size: 700_000n, expectedOdds: 19_000 });
   });
 
+  it("skips a market where it already has the most queued items allowed for the match", async () => {
+    const { ops, base } = fakeChains();
+    base.room.set(`${BASE.book!.toLowerCase()}:7`, 0);
+    const bettor = new HonestBettor({ ops, account: accounts.honest, store: new BotsStore(liveDb(NOW)), log: silentLog, rand: seqRand([0, 0.4, 0.1]), now: () => NOW });
+    expect([await bettor.arrival(84532, "book"), base.sent.length]).toEqual([{ status: "skipped", reason: "queue limit per account reached" }, 0]);
+  });
+
   it("skips when the wallet cannot pay the minimum stake", async () => {
     const { ops, base } = fakeChains();
     base.balance = 600_000n;
@@ -133,6 +140,14 @@ describe("courtside bot", () => {
       snipes: 5,
       first: { run_id: "run-1", chain_id: 84532, market: BASE.book?.toLowerCase(), is_control: 0, bet_id: 1, result: "QUEUED", true_ms: NOW - 100, sent_ms: NOW },
     });
+  });
+
+  it("skips only the markets where it is at the per-account queue limit", async () => {
+    const { courtside, base, uni } = setup();
+    base.room.set(`${BASE.book!.toLowerCase()}:7`, 0);
+    base.room.set(`${BASE.exchange!.toLowerCase()}:7`, 0);
+    const outcomes = await courtside.onTruth({ type: "truth", runId: "run-1", matchId: 7, playKind: "GOAL", team: 2, trueMs: NOW - 100 });
+    expect({ base: base.sent.map((c) => c.to), uni: uni.sent.length, outcomes: outcomes.length }).toEqual({ base: [BASE.controlBook], uni: 2, outcomes: 3 });
   });
 
   it("ignores events that favour no outcome", async () => {
@@ -280,6 +295,21 @@ describe("guided run actions", () => {
     expect(stakes).toEqual([500_000n, 500_000n]);
   });
 
+  it("does not place the guided bet on a book where the demo wallet is at the queue limit", async () => {
+    const { ops, base, uni } = fakeChains();
+    base.room.set(`${BASE.book!.toLowerCase()}:900001`, 0);
+    const db = liveDb(NOW);
+    const actor = new GuidedActor({ ops, demo: accounts.demo, maker: accounts.maker, store: new BotsStore(db), log: silentLog, now: () => NOW, sleep: async () => undefined });
+    await actor.onStart({ type: "guided_start", guidedId: "g-4", matchId: 900001, scorer: "away", winner: "AWAY", kickoffMs: NOW, guidedStake: "500000", snipeStake: "1000000" });
+    const bets = (c: { fn: string }[]) => c.filter((x) => x.fn === "placeBet").length;
+    const step = db.prepare("SELECT detail FROM guided_steps WHERE guided_id = 'g-4' AND step = 'honest_bet_queued' AND chain_id = 84532").pluck().get();
+    expect({ base: bets(base.sent), uni: bets(uni.sent), step }).toEqual({
+      base: 0,
+      uni: 1,
+      step: "Guided bet not placed on Base Sepolia: demo wallet at the queue limit for this match",
+    });
+  });
+
   it("settles all four books and the exchange after full time, then claims the winning bet", async () => {
     const { ops, base, uni } = fakeChains();
     const db = liveDb(NOW);
@@ -320,14 +350,36 @@ describe("guided run actions", () => {
 });
 
 describe("refunder", () => {
-  function withQueuedBet(dueMs: number, state = "QUEUED") {
+  function withQueuedBet(dueMs: number, state = "QUEUED", cursorMs: number | null = NOW - 1_000) {
     const db = liveDb(NOW);
     db.prepare(
       `INSERT INTO bets (chain_id, market, bet_id, kind, is_control, bettor, match_id, outcome, stake, odds, seq, queued_ms, due_ms, state)
        VALUES (84532, lower(?), 1, 'book', 0, '0xabc', 7, 0, 1000000, 20000, 2, ?, ?, ?)`,
     ).run(BASE.book, dueMs - 3_500, dueMs, state);
+    if (cursorMs !== null) db.prepare("INSERT INTO recorder_cursors (chain_id, block, updated_ms) VALUES (84532, 1, ?)").run(cursorMs);
     return db;
   }
+
+  it("does nothing while the recorder cursor for the chain is older than 30 s", async () => {
+    const { ops, base } = fakeChains();
+    base.queued.set(`${BASE.book!.toLowerCase()}:7`, 1);
+    const stale = new Refunder({ ops, account: accounts.honest, store: new BotsStore(withQueuedBet(NOW - 60_000, "QUEUED", NOW - 31_000)), log: silentLog, now: () => NOW });
+    const never = new Refunder({ ops, account: accounts.honest, store: new BotsStore(withQueuedBet(NOW - 60_000, "QUEUED", null)), log: silentLog, now: () => NOW });
+    expect([await stale.sweep(), await never.sweep(), base.sent.length]).toEqual([0, 0, 0]);
+  });
+
+  it("waits 30 s before repeating a processQueue that cleared nothing", async () => {
+    const { ops, base } = fakeChains();
+    base.queued.set(`${BASE.book!.toLowerCase()}:7`, 2);
+    let now = NOW;
+    const refunder = new Refunder({ ops, account: accounts.honest, store: new BotsStore(withQueuedBet(NOW - 60_000, "QUEUED", NOW + 60_000)), log: silentLog, now: () => now });
+    const first = await refunder.sweep();
+    now = NOW + 20_000;
+    const backedOff = await refunder.sweep();
+    now = NOW + 31_000;
+    const retried = await refunder.sweep();
+    expect([first, backedOff, retried, base.sent.length]).toEqual([1, 0, 1, 2]);
+  });
 
   it("calls processQueue on a book whose oldest queued bet is past its maximum wait", async () => {
     const { ops, base } = fakeChains();

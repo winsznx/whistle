@@ -112,6 +112,25 @@ interface HopPair {
   missingChain: number;
 }
 
+/**
+ * Block timestamps: Base Sepolia carries ms; Unichain Sepolia and Lasna carry whole seconds, recorded as second x 1000,
+ * so a time there is up to 999 ms earlier than the moment it stands for. Nothing here adds ms precision to them.
+ */
+const MS_RESOLUTION_HOP: Record<HopPair["from"] | HopPair["to"], boolean> = {
+  feed: false,
+  reactive: false,
+  relay_base: true,
+  relay_unichain: false,
+};
+
+/** Resolution and bias of `end - start` when either end may be a whole-second block time. */
+export function deltaPrecision(startMs: boolean, endMs: boolean): string {
+  if (startMs && endMs) return "1 ms";
+  if (!startMs && endMs) return "1 s: start is a whole-second block time, so values read 0 to 1 s high";
+  if (startMs && !endMs) return "1 s: end is a whole-second block time, so values read 0 to 1 s low";
+  return "1 s: both ends are whole-second block times, each value is within 1 s either way, no net bias";
+}
+
 const HOP_PAIRS: HopPair[] = [
   {
     id: "feed_to_reactive",
@@ -188,7 +207,14 @@ function hopLatency(db: Database, scope: RunScope): LatencyRow[] {
   for (const kind of ["play", "tick"] as const) {
     for (const pair of HOP_PAIRS) {
       const stats = summarize(hopSamples(db, scope, pair, kind));
-      rows.push({ id: pair.id, label: pair.label, kind, ...stats, missing: missingCount(db, scope, pair, kind) });
+      rows.push({
+        id: pair.id,
+        label: pair.label,
+        kind,
+        ...stats,
+        missing: missingCount(db, scope, pair, kind),
+        precision: deltaPrecision(MS_RESOLUTION_HOP[pair.from], MS_RESOLUTION_HOP[pair.to]),
+      });
     }
   }
   return rows;
@@ -214,6 +240,7 @@ function betStop(db: Database, scope: RunScope): BetStopRow[] {
     chainId,
     label: `True event to bet stop on ${chainName(chainId)}`,
     ...summarize(betStopSamples(db, scope, hop)),
+    precision: deltaPrecision(true, MS_RESOLUTION_HOP[hop]),
   }));
 }
 
@@ -430,6 +457,7 @@ function legacyModel(hops: readonly LatencyRow[], betStops: readonly BetStopRow[
       "Only the Reactive block time changes; feed inclusion, callback inclusion, W, S and the tick interval stay as measured.",
       "A feed log waits on average half a Reactive block before its react() is included.",
       "Base Sepolia figures are used as the reference chain.",
+      "The measured full loop starts at a whole-second Unichain Sepolia block time and ends at a ms Base Sepolia block time, so it reads 0 to 1 s high.",
     ],
     reactiveBlockMsOmni: omni,
     reactiveBlockMsLegacy: LEGACY_REACTIVE_BLOCK_MS,
@@ -450,6 +478,7 @@ const MISS_CAUSE: Record<string, string> = {
   CALLBACK_FAILURE: "The callback reverted inside the relay; the proxy emitted CallbackFailure.",
   MARKET_CALL_FAILED: "A market call inside the relay reverted and was caught (MarketCallFailed).",
   SEQ_ADOPTED_FROM_TICK: "A heartbeat carried a newer play number than the relay held, so its Play was late or lost.",
+  TICK_OUT_OF_ORDER: "Informational: a heartbeat entry was not newer than the last one mirrored, so the relay skipped it (TickOutOfOrder).",
 };
 
 function missEntries(db: Database, scope: RunScope, snipes: readonly SnipeJoin[], exchanges: Set<string>, conditions: Conditions): MissEntry[] {

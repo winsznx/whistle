@@ -130,11 +130,7 @@ export interface FeedHopRecord {
 
 /** All recorder writes. The recorder is the only writer of hops, bets, offers, misses and health. */
 export class RecorderStore {
-  constructor(private readonly db: Database) {
-    db.exec(
-      "CREATE TABLE IF NOT EXISTS recorder_cursors (chain_id INTEGER PRIMARY KEY, block INTEGER NOT NULL, updated_ms INTEGER NOT NULL)",
-    );
-  }
+  constructor(private readonly db: Database) {}
 
   loadCursor(chainId: number): number | null {
     const row = this.db.prepare("SELECT block FROM recorder_cursors WHERE chain_id = ?").get(chainId) as

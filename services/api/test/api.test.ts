@@ -14,7 +14,11 @@ import {
   guidedRateLimitedSchema,
   apiErrorSchema,
 } from "@whistle/shared";
-import { BETTOR, NOW, removeTempDbs, seed, seedGuided, testApp, type TestApp } from "./fixtures.js";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { outagesReader } from "../src/app.js";
+import { BETTOR, h, NOW, removeTempDbs, seed, seedGuided, testApp, type TestApp } from "./fixtures.js";
 
 let current: TestApp | null = null;
 
@@ -132,6 +136,26 @@ describe("read endpoints", () => {
     expect(body).toEqual({ n: 3, p50: 2_100, p95: 2_200, p99: 2_200, max: 2_200, missing: 0, samples: [2_000, 2_100, 2_200] });
   });
 
+  it("GET /v1/latency and /v1/transactions serve a cached answer for 30 s per query", async () => {
+    // #given
+    let clock = NOW;
+    const { app: a, db } = await app({ now: () => clock });
+    const latency = async () => latencyResponseSchema.parse((await a.inject({ method: "GET", url: "/v1/latency?kind=tick&hop=relay_base" })).json()).n;
+    const txs = async () => transactionsResponseSchema.parse((await a.inject({ method: "GET", url: "/v1/transactions?kind=relay_base_tick&limit=50" })).json()).items.length;
+    const before = [await latency(), await txs()];
+    db.prepare("INSERT INTO hops (origin_tx, kind, hop, chain_id, tx, block, block_ms, seen_ms) VALUES (?, 'tick', 'feed', 1301, ?, 1, ?, ?)").run(h("t-new"), h("t-new"), NOW - 500, NOW - 480);
+    db.prepare("INSERT INTO hops (origin_tx, kind, hop, chain_id, tx, block, block_ms, seen_ms) VALUES (?, 'tick', 'relay_base', 84532, ?, 1, ?, ?)").run(h("t-new"), h("t-new-relay"), NOW - 100, NOW - 80);
+
+    // #when
+    clock = NOW + 29_000;
+    const cached = [await latency(), await txs()];
+    clock = NOW + 31_000;
+    const fresh = [await latency(), await txs()];
+
+    // #then
+    expect({ before, cached, fresh }).toEqual({ before: [3, 3], cached: [3, 3], fresh: [4, 4] });
+  });
+
   it("GET /v1/latency rejects an unknown hop", async () => {
     const { app: a } = await app();
     const res = await a.inject({ method: "GET", url: "/v1/latency?hop=moon" });
@@ -171,6 +195,28 @@ describe("read endpoints", () => {
       secondCount: second.items.length,
       total: first.items.length + second.items.length,
     }).toEqual({ firstKinds: ["relay_base_tick", "relay_base_tick"], url: true, secondCount: 2, total: 4 });
+  });
+
+  it("GET /v1/transactions merges every source newest first across pages", async () => {
+    // #given
+    const { app: a } = await app();
+    const all = transactionsResponseSchema.parse((await a.inject({ method: "GET", url: "/v1/transactions?limit=500" })).json()).items;
+
+    // #when
+    const paged: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const url: string = `/v1/transactions?limit=3${cursor ? `&cursor=${cursor}` : ""}`;
+      const page = transactionsResponseSchema.parse((await a.inject({ method: "GET", url })).json());
+      paged.push(...page.items.map((i) => `${i.kind}:${i.tx}`));
+      cursor = page.next;
+    } while (cursor);
+
+    // #then
+    expect({ paged, kinds: new Set(all.map((i) => i.kind.split("_")[0])).size > 2 }).toEqual({
+      paged: all.map((i) => `${i.kind}:${i.tx}`),
+      kinds: true,
+    });
   });
 
   it("GET /v1/transactions rejects a forged cursor", async () => {
@@ -248,6 +294,35 @@ describe("headers and limits", () => {
     expect([ok.headers["access-control-allow-origin"], other.headers["access-control-allow-origin"]]).toEqual(["https://whistle.example", undefined]);
   });
 
+  it("keys limits on the address Caddy appends, not on X-Forwarded-For entries the client sent", async () => {
+    // #given
+    const { app: a } = await app();
+
+    // #when
+    for (let i = 0; i < 60; i++) {
+      await a.inject({ method: "GET", url: "/v1/runs", remoteAddress: "172.18.0.2", headers: { "x-forwarded-for": `9.9.9.${i}, 203.0.113.7` } });
+    }
+    const spoofed = await a.inject({ method: "GET", url: "/v1/runs", remoteAddress: "172.18.0.2", headers: { "x-forwarded-for": "1.1.1.1, 203.0.113.7" } });
+    const otherClient = await a.inject({ method: "GET", url: "/v1/runs", remoteAddress: "172.18.0.2", headers: { "x-forwarded-for": "203.0.113.8" } });
+
+    // #then
+    expect([spoofed.statusCode, otherClient.statusCode]).toEqual([429, 200]);
+  });
+
+  it("answers 500 without schema details when a response fails its own schema", async () => {
+    // #given
+    const { app: a } = await app({}, (db) => {
+      seed(db);
+      db.prepare("INSERT INTO guided_runs (id, run_id, match_id, requested_ms, started_ms, status) VALUES ('g-bad', 'run-1', NULL, 1, 1, 'done')").run();
+    });
+
+    // #when
+    const res = await a.inject({ method: "GET", url: "/v1/guided-run/g-bad" });
+
+    // #then
+    expect([res.statusCode, res.json()]).toEqual([500, { error: { code: "internal", message: "Something went wrong on our side." } }]);
+  });
+
   it("limits each IP to 60 requests a minute", async () => {
     // #given
     const { app: a } = await app();
@@ -322,7 +397,7 @@ describe("guided run", () => {
     expect([res.statusCode, res.json().retryAfterMs]).toEqual([429, 5_000]);
   });
 
-  it("GET /v1/guided-run/current returns the running run, else the last finished one, else 404", async () => {
+  it("GET /v1/guided-run/current returns the running run, else the last finished one, else 204", async () => {
     const empty = await app();
     const none = await empty.app.inject({ method: "GET", url: "/v1/guided-run/current" });
     await empty.app.close();
@@ -333,6 +408,25 @@ describe("guided run", () => {
     const last = await a.inject({ method: "GET", url: "/v1/guided-run/current" });
     const byId = await a.inject({ method: "GET", url: "/v1/guided-run/g-old" });
     const missing = await a.inject({ method: "GET", url: "/v1/guided-run/g-x" });
-    expect([none.statusCode, last.json().id, byId.json().status, missing.statusCode]).toEqual([404, "g-old", "done", 404]);
+    expect([none.statusCode, last.json().id, byId.json().status, missing.statusCode]).toEqual([204, "g-old", "done", 404]);
+  });
+});
+
+describe("outages file", () => {
+  it("warns once while the file is missing and reads it once it appears", () => {
+    // #given
+    const dir = mkdtempSync(join(tmpdir(), "whistle-outages-"));
+    const path = join(dir, "outages.json");
+    const warnings: string[] = [];
+    const read = outagesReader(path, (_detail, message) => warnings.push(message));
+
+    // #when
+    const missing = [read(), read()];
+    writeFileSync(path, "[]\n");
+    const present = read();
+    rmSync(dir, { recursive: true, force: true });
+
+    // #then
+    expect({ missing, present, warnings: warnings.length, gone: existsSync(path) }).toEqual({ missing: [[], []], present: [], warnings: 1, gone: false });
   });
 });

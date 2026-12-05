@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { errorText } from "@whistle/shared";
 import { insertRun, type Db } from "@whistle/shared/db";
 import { systemClock, type Clock } from "../clock.js";
 import type { Publisher } from "../engine/publisher.js";
@@ -85,7 +86,7 @@ export class LiveAdapter {
       if (remaining !== null && remaining <= 1) this.log.warn({ remaining }, "football-data.org request budget nearly used");
       for (const match of matches) await this.handle(match);
     } catch (err) {
-      this.log.error({ err: String(err) }, "live poll failed");
+      this.log.error({ err: errorText(err) }, "live poll failed");
     } finally {
       if (!this.stopped) this.timer = setTimeout(() => void this.poll(), LIVE_POLL_MS);
     }
@@ -129,7 +130,7 @@ export class LiveAdapter {
         mode: "live",
       });
     } catch (err) {
-      this.log.error({ err: String(err), providerId: match.id }, "could not list live match");
+      this.log.error({ err: errorText(err), providerId: match.id }, "could not list live match");
       return undefined;
     }
     const tracked: Tracked = { matchId, state: initialState(), betStartTimer: null };
@@ -161,7 +162,7 @@ export class LiveAdapter {
         redCardsAway: tracked.state.redAway,
       });
     } catch (err) {
-      this.log.error({ err: String(err), kind: play.kind, matchId: tracked.matchId }, "live play not posted");
+      this.log.error({ err: errorText(err), kind: play.kind, matchId: tracked.matchId }, "live play not posted");
       return;
     }
     const reopens = ["GOAL", "OWN_GOAL", "PENALTY_SCORED", "RED_CARD", "VAR_DECISION"].includes(play.kind);
@@ -182,7 +183,7 @@ export class LiveAdapter {
           trueMs: null,
           intendedPostMs: this.clock.nowMs(),
         })
-        .catch((err: unknown) => this.log.error({ err: String(err), matchId: tracked.matchId }, "live bet start not posted"));
+        .catch((err: unknown) => this.log.error({ err: errorText(err), matchId: tracked.matchId }, "live bet start not posted"));
     }, this.deps.params.reopenDelayMs);
   }
 }

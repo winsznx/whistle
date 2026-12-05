@@ -1,4 +1,5 @@
 import type { Address, Hex } from "viem";
+import { errorText } from "@whistle/shared";
 import { systemClock, type Clock } from "../clock.js";
 import { silentLogger, type Logger } from "../log.js";
 
@@ -68,6 +69,7 @@ export class TxRevertedError extends Error {
   }
 }
 
+/** The job's attempts were never included; its nonce was consumed by a 0-value self-transfer instead. */
 export class TxStuckError extends Error {
   override name = "TxStuckError";
   constructor(
@@ -75,9 +77,20 @@ export class TxStuckError extends Error {
     readonly nonce: number,
     readonly hashes: Hex[],
   ) {
-    super(`${label} with nonce ${nonce} not included after ${hashes.length} attempts`);
+    super(`${label} with nonce ${nonce} not included after ${hashes.length} attempts; the nonce was cancelled`);
   }
 }
+
+/** The manager could not get a stuck nonce consumed and refuses every further send (fail closed). */
+export class PublisherHaltedError extends Error {
+  override name = "PublisherHaltedError";
+  constructor(readonly reason: string) {
+    super(`publisher halted: ${reason}`);
+  }
+}
+
+/** How a nonce stuck past `giveUpAfterMs` ended: a late original attempt, the cancel, or neither (halt). */
+export type StuckResolution = "included_late" | "cancelled" | "halted";
 
 export interface NonceManagerOptions {
   /** Receipt poll period. */
@@ -88,8 +101,10 @@ export interface NonceManagerOptions {
   bumpPercent: number;
   /** Replacements before raising the stuck alert (PRD: 3). */
   maxReplacements: number;
-  /** Give up waiting for the last attempt after this long and move on. */
+  /** Stop waiting for the job after this long and cancel its nonce with a 0-value self-transfer. */
   giveUpAfterMs: number;
+  /** How long the cancel may take to consume the nonce before the manager halts. */
+  cancelTimeoutMs: number;
 }
 
 export const DEFAULT_NONCE_OPTIONS: NonceManagerOptions = {
@@ -98,7 +113,10 @@ export const DEFAULT_NONCE_OPTIONS: NonceManagerOptions = {
   bumpPercent: 20,
   maxReplacements: 3,
   giveUpAfterMs: 120_000,
+  cancelTimeoutMs: 60_000,
 };
+
+const CANCEL_GAS = 21_000n;
 
 interface Queued {
   job: TxJob<unknown>;
@@ -112,6 +130,7 @@ export interface NonceManagerStatus {
   replacements: number;
   stuck: boolean;
   lastError: string | null;
+  halted: boolean;
 }
 
 function bump(value: bigint, percent: number): bigint {
@@ -134,14 +153,18 @@ function isBenignReplacementError(err: unknown): boolean {
  * Local nonce, single in-flight transaction, ordered sends (PRD 15.1.4). A job is built, signed and broadcast; the next
  * job waits until it is included. An attempt not included within `replaceAfterMs` is replaced at the same nonce with
  * fees raised by `bumpPercent`, rebuilt so its timestamp stays fresh. After `maxReplacements` the manager raises the
- * stuck alert and keeps waiting until `giveUpAfterMs`.
+ * stuck alert and keeps waiting until `giveUpAfterMs`. Then it cancels the nonce with a 0-value self-transfer priced
+ * above the last attempt and waits for the nonce to be consumed before any later job is sent, so no nonce gap opens
+ * and a late original attempt is still reported as included. If neither lands within `cancelTimeoutMs`, the manager
+ * halts and rejects every job until the process restarts.
  */
 export class NonceManager implements TxSubmitter {
   private readonly ordered: Queued[] = [];
   private readonly ticks: Queued[] = [];
   private nonce: number | null = null;
   private running = false;
-  private readonly status: NonceManagerStatus = { pending: 0, inFlight: null, replacements: 0, stuck: false, lastError: null };
+  private readonly status: NonceManagerStatus = { pending: 0, inFlight: null, replacements: 0, stuck: false, lastError: null, halted: false };
+  private haltReason: string | null = null;
 
   constructor(
     private readonly io: ChainIo,
@@ -149,6 +172,7 @@ export class NonceManager implements TxSubmitter {
     private readonly clock: Clock = systemClock,
     private readonly log: Logger = silentLogger,
     private readonly onStuck: (label: string, nonce: number, hashes: Hex[]) => void = () => undefined,
+    private readonly onStuckResolved: (resolution: StuckResolution, label: string, nonce: number) => void = () => undefined,
   ) {}
 
   get address(): Address {
@@ -160,6 +184,7 @@ export class NonceManager implements TxSubmitter {
   }
 
   submit<M>(job: TxJob<M>): Promise<TxOutcome<M> | null> {
+    if (this.haltReason !== null) return Promise.reject(new PublisherHaltedError(this.haltReason));
     return new Promise<TxOutcome<M> | null>((resolve, reject) => {
       const entry: Queued = {
         job: job as TxJob<unknown>,
@@ -178,10 +203,14 @@ export class NonceManager implements TxSubmitter {
       for (;;) {
         const next = this.ordered.shift() ?? this.ticks.shift();
         if (!next) break;
+        if (this.haltReason !== null) {
+          next.reject(new PublisherHaltedError(this.haltReason));
+          continue;
+        }
         try {
           next.resolve(await this.execute(next.job));
         } catch (err) {
-          this.status.lastError = err instanceof Error ? err.message : String(err);
+          this.status.lastError = errorText(err);
           next.reject(err);
         }
       }
@@ -233,8 +262,16 @@ export class NonceManager implements TxSubmitter {
 
       const now = this.clock.monoMs();
       if (now - startMono >= this.options.giveUpAfterMs) {
-        this.nonce = null;
-        this.status.inFlight = null;
+        const included = await this.cancelStuck(job.label, nonce, attempts, fees);
+        if (included) {
+          this.nonce = nonce + 1;
+          this.status.inFlight = null;
+          this.status.stuck = false;
+          this.onStuckResolved("included_late", job.label, nonce);
+          const { attempt, receipt } = included;
+          if (receipt.status === "reverted") throw new TxRevertedError(job.label, attempt.hash, receipt.blockNumber);
+          return { hash: attempt.hash, meta: attempt.meta, nonce, sentMs: attempt.sentMs, blockNumber: receipt.blockNumber, replacements };
+        }
         throw new TxStuckError(job.label, nonce, attempts.map((a) => a.hash));
       }
       if (now - lastSendMono < this.options.replaceAfterMs) continue;
@@ -261,8 +298,72 @@ export class NonceManager implements TxSubmitter {
         this.log.warn({ label: job.label, nonce, replacements }, "replaced transaction with higher fees");
       } catch (err) {
         if (isNonceTooLow(err)) continue;
-        if (!isBenignReplacementError(err)) this.log.warn({ label: job.label, err: String(err) }, "replacement send failed");
+        if (!isBenignReplacementError(err)) this.log.warn({ label: job.label, err: errorText(err) }, "replacement send failed");
       }
     }
+  }
+
+  /**
+   * Consumes a stuck nonce with a 0-value self-transfer, re-priced like a replacement until it lands. Returns the
+   * original attempt if that is what got included. Halts the manager (and throws) if the nonce is still open when
+   * `cancelTimeoutMs` runs out.
+   */
+  private async cancelStuck(
+    label: string,
+    nonce: number,
+    attempts: ReadonlyArray<{ hash: Hex; meta: unknown; sentMs: number }>,
+    lastFees: Fees,
+  ): Promise<{ attempt: { hash: Hex; meta: unknown; sentMs: number }; receipt: Receipt } | null> {
+    this.log.error({ alert: "publisher_tx_cancel", label, nonce }, "ALERT cancelling a stuck publisher nonce with a self-transfer");
+    let fees = lastFees;
+    const cancels: Hex[] = [];
+    let cancelReplacements = 0;
+    let lastSendMono = Number.NEGATIVE_INFINITY;
+    const startMono = this.clock.monoMs();
+    for (;;) {
+      const now = this.clock.monoMs();
+      if (now - startMono >= this.options.cancelTimeoutMs) break;
+      if (now - lastSendMono >= this.options.replaceAfterMs && cancelReplacements <= this.options.maxReplacements) {
+        const network = await this.io.getFees();
+        fees = {
+          maxFeePerGas: maxBig(bump(fees.maxFeePerGas, this.options.bumpPercent), network.maxFeePerGas),
+          maxPriorityFeePerGas: maxBig(bump(fees.maxPriorityFeePerGas, this.options.bumpPercent), network.maxPriorityFeePerGas),
+        };
+        lastSendMono = now;
+        cancelReplacements += 1;
+        try {
+          const hash = await this.io.sendSigned({ to: this.io.address, data: "0x", gas: CANCEL_GAS, ...fees, nonce });
+          cancels.push(hash);
+          this.status.inFlight = hash;
+        } catch (err) {
+          if (!isNonceTooLow(err) && !isBenignReplacementError(err)) this.log.warn({ label, nonce, err: errorText(err) }, "cancel send failed");
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, this.options.pollMs));
+      for (const attempt of attempts) {
+        const receipt = await this.io.getReceipt(attempt.hash);
+        if (receipt) return { attempt, receipt };
+      }
+      for (const hash of cancels) {
+        if (!(await this.io.getReceipt(hash))) continue;
+        this.nonce = nonce + 1;
+        this.status.inFlight = null;
+        this.status.stuck = false;
+        this.log.warn({ label, nonce, cancel: hash }, "stuck nonce cancelled; the job was not included");
+        this.onStuckResolved("cancelled", label, nonce);
+        return null;
+      }
+    }
+    this.halt(`nonce ${nonce} (${label}) neither included nor cancelled within ${this.options.cancelTimeoutMs / 1000} s`);
+    this.onStuckResolved("halted", label, nonce);
+    throw new PublisherHaltedError(this.haltReason ?? "stuck nonce");
+  }
+
+  private halt(reason: string): void {
+    this.haltReason = reason;
+    this.nonce = null;
+    this.status.halted = true;
+    this.status.inFlight = null;
+    this.log.error({ alert: "publisher_halted", reason }, "ALERT publisher halted: no further transactions until restart");
   }
 }

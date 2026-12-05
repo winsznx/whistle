@@ -134,6 +134,23 @@ describe("guided run conductor", () => {
     expect(next.matchId).toBe(900_001);
   });
 
+  it("ends the run as failed with an end time when the match never leaves the heartbeat set", async () => {
+    const { db, conductor, publisher } = setup();
+    vi.spyOn(publisher, "whenDropped").mockReturnValue(new Promise<void>(() => undefined));
+    const run = await conductor.start();
+    await vi.advanceTimersByTimeAsync(120_000);
+    await conductor.settled();
+    const row = db.prepare("SELECT status, ended_ms, detail FROM guided_runs WHERE id = ?").get(run.id) as { status: string; ended_ms: number | null; detail: string };
+    const runRow = db.prepare("SELECT r.ended_ms FROM runs r JOIN guided_runs g ON g.run_id = r.id WHERE g.id = ?").get(run.id) as { ended_ms: number | null };
+    expect({ status: row.status, ended: row.ended_ms !== null, runEnded: runRow.ended_ms !== null, active: conductor.current }).toEqual({
+      status: "failed",
+      ended: true,
+      runEnded: true,
+      active: null,
+    });
+    expect(row.detail).toMatch(/did not leave the heartbeat set within 30 s/);
+  });
+
   it("fails cleanly when the listing reverts, without posting anything else", async () => {
     const { submitter, conductor } = setup();
     submitter.failWhen = (fn) => fn === "listMatch";

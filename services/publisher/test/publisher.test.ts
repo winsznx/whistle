@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NonceManager, type ChainIo, type Receipt, type SignedSend } from "../src/chain/nonce-manager.js";
 import { FinalPlayNotMirroredError, MAX_TICK_ENTRIES, Publisher } from "../src/engine/publisher.js";
 import { FakeSubmitter } from "./support/fake-submitter.js";
+import { OPEN_AFTER } from "../src/replay/timeline.js";
 import { FakeReader, FEED } from "./support/fakes.js";
 
 function adoptLive(publisher: Publisher, matchId: number): void {
@@ -133,5 +134,32 @@ describe("final Play recovery", () => {
     expect(err).toBeInstanceOf(FinalPlayNotMirroredError);
     expect((err as FinalPlayNotMirroredError).chains).toEqual([1301]);
     expect(submitter.named("repostFinalPlay").map((c) => c.atMs - submitter.calls[0]!.atMs)).toEqual([0, 10_000, 20_000].map((d) => expect.closeTo(d, -3)));
+  });
+});
+
+describe("final plays and stuck-nonce reconciliation", () => {
+  it("never posts FULL_TIME or ABANDONED with betting open", async () => {
+    const submitter = new FakeSubmitter(10);
+    const publisher = new Publisher({ submitter, feed: FEED, db: openDb(":memory:"), reader: new FakeReader(), tickIntervalMs: 1000 });
+    adoptLive(publisher, 1);
+    const base = { team: 0 as const, homeGoals: 0, awayGoals: 0, minute: 90, sourceRef: "x", trueMs: null, intendedPostMs: 0 };
+    const rejected = await Promise.all(
+      (["FULL_TIME", "ABANDONED"] as const).map((kind) => publisher.postPlay(1, { ...base, kind, open: true }).then(() => null, (err: Error) => err.message)),
+    );
+    expect({ rejected: rejected.map((m) => m?.includes("OpenMismatch")), sent: submitter.named("postPlay").length, openAfter: [OPEN_AFTER.FULL_TIME, OPEN_AFTER.ABANDONED] }).toEqual({
+      rejected: [true, true],
+      sent: 0,
+      openAfter: [false, false],
+    });
+  });
+
+  it("adopts the on-chain seq and status of live matches after a stuck nonce", async () => {
+    const reader = new FakeReader();
+    const publisher = new Publisher({ submitter: new FakeSubmitter(10), feed: FEED, db: openDb(":memory:"), reader, tickIntervalMs: 1000 });
+    adoptLive(publisher, 1);
+    reader.state = { status: "LIVE", seq: 3, open: false, homeGoals: 1, awayGoals: 0, minute: 12, kickoffMs: 0, lastPublisherTsMs: 0 };
+    const changed = await publisher.reconcileFromChain();
+    const m = publisher.getMatch(1)!;
+    expect({ changed, seq: m.seq, open: m.open, home: m.homeGoals }).toEqual({ changed: 1, seq: 3, open: false, home: 1 });
   });
 });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { CHAIN, condensedReplayLabel, type GuidedRun, type GuidedStepName, type OutcomeName } from "@whistle/shared";
+import { CHAIN, condensedReplayLabel, errorText, type GuidedRun, type GuidedStepName, type OutcomeName } from "@whistle/shared";
 import {
   endRun,
   getActiveGuidedRun,
@@ -38,6 +38,8 @@ export interface GuidedTimings {
   botsTimeoutMs: number;
   /** Deadline for the vault and book reads that size the guided goal; past it the run uses the fallback pick. */
   houseReadTimeoutMs: number;
+  /** How long the run waits, after FULL_TIME is mirrored, for the match to leave the heartbeat set. */
+  dropTimeoutMs: number;
 }
 
 export const DEFAULT_GUIDED_TIMINGS: GuidedTimings = {
@@ -51,6 +53,7 @@ export const DEFAULT_GUIDED_TIMINGS: GuidedTimings = {
   finalRepostAfterMs: 30_000,
   botsTimeoutMs: 45_000,
   houseReadTimeoutMs: 5_000,
+  dropTimeoutMs: 30_000,
 };
 
 /** Stakes in USDC base units: the demo wallet's guided bet per book and the courtside snipe per market. */
@@ -266,9 +269,11 @@ export class GuidedConductor {
       step: null,
       detail: null,
     });
-    const done = this.conduct(id, runId, matchId, match, startedMs).finally(() => {
-      this.active = null;
-    });
+    const done = this.conduct(id, runId, matchId, match, startedMs)
+      .catch((err: unknown) => this.log.error({ guidedId: id, err: errorText(err) }, "guided run ended with an error"))
+      .finally(() => {
+        this.active = null;
+      });
     this.active = { id, done };
     const view = this.view(id);
     if (!view) throw new GuidedRunError(`guided run ${id} was not written`);
@@ -290,7 +295,7 @@ export class GuidedConductor {
     try {
       return houseBudget(await Promise.race([reader.houseLimits(), timeout]));
     } catch (err) {
-      this.log.warn({ err: err instanceof Error ? err.message : String(err) }, "house reads failed; guided goal picked by the fallback rotation");
+      this.log.warn({ err: errorText(err) }, "house reads failed; guided goal picked by the fallback rotation");
       return null;
     } finally {
       clearTimeout(timer);
@@ -336,7 +341,7 @@ export class GuidedConductor {
     };
     const guard = <T>(label: string, work: Promise<T>): Promise<T> =>
       work.catch((err: unknown) => {
-        fail(`${label}: ${err instanceof Error ? err.message : String(err)}`);
+        fail(`${label}: ${errorText(err)}`);
         throw err;
       });
 
@@ -498,7 +503,7 @@ export class GuidedConductor {
       await Promise.race([this.waitForFinalMirror(matchId), failed]);
       truth.broadcast({ type: "guided_full_time", guidedId: id, matchId });
       publisher.release(matchId);
-      await Promise.race([publisher.whenDropped(matchId), failed]);
+      await Promise.race([this.whenDroppedWithin(matchId), failed]);
       await this.waitForClaims(id);
       this.step(id, "done");
       const endedMs = this.clock.nowMs();
@@ -506,17 +511,47 @@ export class GuidedConductor {
       endRun(this.deps.db, runId, endedMs);
       log.info("guided run done");
     } catch (err) {
-      const reason = failure ?? (err instanceof Error ? err.message : String(err));
+      const reason = failure ?? errorText(err);
       log.error({ reason }, "guided run failed");
-      scheduler.cancel();
-      await Promise.all(pending);
-      if (listed && !final) await this.abandon(matchId, id);
-      publisher.release(matchId);
-      if (!listed) publisher.forget(matchId);
-      const endedMs = this.clock.nowMs();
-      this.step(id, "failed", null, reason);
-      updateGuidedRun(this.deps.db, id, { status: "failed", detail: reason, ended_ms: endedMs });
+      try {
+        scheduler.cancel();
+        await Promise.all(pending);
+        if (listed && !final) await this.abandon(matchId, id);
+        publisher.release(matchId);
+        if (!listed) publisher.forget(matchId);
+      } catch (cleanupErr) {
+        log.error({ err: errorText(cleanupErr) }, "guided run cleanup failed");
+      } finally {
+        this.recordFailure(id, runId, reason);
+      }
+    }
+  }
+
+  /** Terminal bookkeeping for a failed run: the run row gets its status and end time even if the step insert fails. */
+  private recordFailure(id: string, runId: string, reason: string): void {
+    const endedMs = this.clock.nowMs();
+    try {
+      updateGuidedRun(this.deps.db, id, { status: "failed", detail: reason, ended_ms: endedMs, step: "failed" });
       endRun(this.deps.db, runId, endedMs);
+      insertGuidedStep(this.deps.db, { guided_id: id, at_ms: endedMs, step: "failed", chain_id: null, tx: null, detail: reason });
+    } catch (err) {
+      this.log.error({ guidedId: id, err: errorText(err) }, "could not record the guided run failure");
+    }
+  }
+
+  private async whenDroppedWithin(matchId: number): Promise<void> {
+    const timeoutMs = this.timings.dropTimeoutMs;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new GuidedRunError(`match ${matchId} did not leave the heartbeat set within ${timeoutMs / 1000} s of FULL_TIME`)),
+        timeoutMs,
+      );
+    });
+    try {
+      await Promise.race([this.deps.publisher.whenDropped(matchId), timeout]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -536,7 +571,7 @@ export class GuidedConductor {
         intendedPostMs: this.clock.nowMs(),
       });
     } catch (err) {
-      this.log.error({ err: String(err), matchId }, "could not abandon guided match");
+      this.log.error({ err: errorText(err), matchId }, "could not abandon guided match");
     }
   }
 

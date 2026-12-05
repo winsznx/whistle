@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS snipes (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id 
 CREATE TABLE IF NOT EXISTS misses (id INTEGER PRIMARY KEY AUTOINCREMENT, origin_tx TEXT, chain_id INTEGER, kind TEXT, detail TEXT, at_ms INTEGER);
 CREATE TABLE IF NOT EXISTS health (at_ms INTEGER, target TEXT, chain_id INTEGER, reserves TEXT, debt TEXT, balance TEXT, heartbeat_age_ms INTEGER);
 CREATE INDEX IF NOT EXISTS idx_hops_origin ON hops(origin_tx);
+-- Recorder scan position per chain; the bots refunder reads updated_ms to tell whether the recorder is current.
+CREATE TABLE IF NOT EXISTS recorder_cursors (chain_id INTEGER PRIMARY KEY, block INTEGER NOT NULL, updated_ms INTEGER NOT NULL);
 -- Newest-first transaction listing (GET /v1/transactions) walks this index instead of sorting every hop.
 CREATE INDEX IF NOT EXISTS idx_hops_recent ON hops(COALESCE(block_ms, 0), tx);
 CREATE INDEX IF NOT EXISTS idx_bets_match ON bets(match_id, state);

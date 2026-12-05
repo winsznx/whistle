@@ -248,6 +248,31 @@ describe("miss detection", () => {
     expect({ localClockFarAhead, localClockBehind }).toEqual({ localClockFarAhead: 0, localClockBehind: 1 });
   });
 
+  it("records TickOutOfOrder as an informational miss without reporting the callback missing", async () => {
+    const r = rig();
+    const origin = txHash("tick-out-of-order");
+    const tick = makeLog(whistleFeedAbi, "Tick", { publisherTsMs: 5_000n, ticks: [] }, { address: FEED, block: 10, tx: origin, blockMs: 10_000 });
+    await r.recorder.handleLogs(CHAIN.unichainSepolia, [tick], 10_010);
+    const relayTx = txHash("relay-ooo");
+    const skipped = makeLog(
+      whistleRelayAbi,
+      "TickOutOfOrder",
+      { matchId: 7, seq: 3, lastTickPublisherMs: 6_000n, gotPublisherMs: 5_000n, originTxHash: hexToBigInt(origin) },
+      { address: RELAY_BASE, block: 500, tx: relayTx, blockMs: 11_200, msField: true, logIndex: 0 },
+    );
+    const mirrored = makeLog(
+      whistleRelayAbi,
+      "TickMirrored",
+      { publisherTsMs: 5_000n, localMs: 11_200n, count: 1, originTxHash: hexToBigInt(origin) },
+      { address: RELAY_BASE, block: 500, tx: relayTx, blockMs: 11_200, msField: true, logIndex: 1 },
+    );
+    await r.recorder.handleLogs(CHAIN.baseSepolia, [skipped, mirrored], 11_250);
+    r.scanned.set("relay_base", 100_000);
+    r.misses.check(100_000);
+    const rows = r.db.prepare("SELECT chain_id, kind, origin_tx FROM misses WHERE chain_id = 84532 ORDER BY id").all();
+    expect(rows).toEqual([{ chain_id: 84532, kind: "TICK_OUT_OF_ORDER", origin_tx: origin }]);
+  });
+
   it("does not report a hop that was recorded before the feed transaction itself", async () => {
     const r = rig();
     const origin = txHash("play-early");

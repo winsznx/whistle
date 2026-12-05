@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { CHAIN, CHAINS, loadDeployments, requireAddress, txUrl, type Deployments } from "@whistle/shared";
+import { CHAIN, CHAINS, errorText, loadDeployments, requireAddress, txUrl, type Deployments } from "@whistle/shared";
 import { callbackProxyAbi, systemContractAbi, whistleFeedAbi, whistleRelayAbi } from "@whistle/shared/abi";
 import { createWalletClient, formatEther, http, parseEther, type Address, type Hex, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -91,7 +91,7 @@ async function main(): Promise<void> {
           `${target.padEnd(15)} ${CHAINS[info.chainId as keyof typeof CHAINS].name.padEnd(17)} ${info.target}  reserves ${formatEther(s.reserves)} ${info.symbol}  debt ${formatEther(s.debt)}  balance ${formatEther(s.balance)}  ${state}`,
         );
       } catch (err) {
-        console.log(`${target.padEnd(15)} unavailable: ${err instanceof Error ? err.message : String(err)}`);
+        console.log(`${target.padEnd(15)} unavailable: ${errorText(err)}`);
       }
     }
     const feed = deployments.chains["1301"].feed;

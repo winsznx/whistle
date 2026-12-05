@@ -1,3 +1,4 @@
+import { errorText } from "@whistle/shared";
 import type { Db } from "@whistle/shared/db";
 import { systemClock, type Clock } from "../clock.js";
 import { silentLogger, type Logger } from "../log.js";
@@ -85,7 +86,7 @@ export class ReplayScheduler {
       const reserves = await this.deps.readReserves();
       if (reserves !== null) this.deps.budget.record(this.clock.nowMs(), reserves);
     } catch (err) {
-      this.log.warn({ err: String(err) }, "could not read reactive reserves");
+      this.log.warn({ err: errorText(err) }, "could not read reactive reserves");
     }
   }
 
@@ -127,7 +128,7 @@ export class ReplayScheduler {
       try {
         await this.deps.runReplay(match);
       } catch (err) {
-        this.log.error({ err: String(err), statsbombId: match.statsbombId }, "scheduled replay failed");
+        this.log.error({ err: errorText(err), statsbombId: match.statsbombId }, "scheduled replay failed");
         await this.wait(BUDGET_RECHECK_MS);
       }
     }

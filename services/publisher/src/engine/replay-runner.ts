@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { condensedReplayLabel, HALF_TIME_SHORTENED_NOTE, replayLabel, type TruthMessage } from "@whistle/shared";
+import { condensedReplayLabel, errorText, HALF_TIME_SHORTENED_NOTE, replayLabel, type TruthMessage } from "@whistle/shared";
 import { endRun, insertRun, type Db } from "@whistle/shared/db";
 import { systemClock, type Clock } from "../clock.js";
 import { silentLogger, type Logger } from "../log.js";
@@ -100,7 +100,7 @@ export class ReplayRunner {
       await this.list(runId, matchId, anchorWall);
     } catch (err) {
       publisher.forget(matchId);
-      endRun(db, runId, this.clock.nowMs(), `listMatch failed: ${err instanceof Error ? err.message : String(err)}`);
+      endRun(db, runId, this.clock.nowMs(), `listMatch failed: ${errorText(err)}`);
       throw err;
     }
     return this.play(runId, matchId, anchorWall, anchorMono, 0);
@@ -165,7 +165,7 @@ export class ReplayRunner {
         })
         .catch((err: unknown) => {
           failed += 1;
-          this.log.error({ err: String(err), kind: play.kind, sourceRef: play.sourceRef }, "play not posted");
+          this.log.error({ err: errorText(err), kind: play.kind, sourceRef: play.sourceRef }, "play not posted");
         });
       posts.push(pending);
     };
@@ -205,12 +205,12 @@ export class ReplayRunner {
         .then(() => {
           finalPosted = true;
         })
-        .catch((err: unknown) => this.log.error({ err: String(err) }, "could not abandon cancelled replay"));
+        .catch((err: unknown) => this.log.error({ err: errorText(err) }, "could not abandon cancelled replay"));
     }
     if (finalPosted) {
       await publisher
         .confirmFinalMirrored(matchId)
-        .catch((err: unknown) => this.log.error({ err: String(err), matchId }, "final Play not mirrored on every relay"));
+        .catch((err: unknown) => this.log.error({ err: errorText(err), matchId }, "final Play not mirrored on every relay"));
     }
     const remaining = publisher.getMatch(matchId);
     if (remaining && (remaining.status === "FINISHED" || remaining.status === "ABANDONED")) {

@@ -19,7 +19,7 @@ import {
   type TransactionReceipt,
 } from "viem";
 import { baseSepolia, unichainSepolia } from "viem/chains";
-import { CHAIN, type MarketChainId } from "@whistle/shared";
+import { CHAIN, errorText, redactUrls, type MarketChainId } from "@whistle/shared";
 import { whistleBookAbi, whistleExchangeAbi, whistleRelayAbi } from "@whistle/shared/abi";
 import {
   TxRejected,
@@ -61,14 +61,14 @@ function revertData(e: unknown): Hex | null {
 
 /** Best readable reason for a failed call: the decoded custom error when the revert data is ours. */
 export function revertReason(err: unknown): string {
-  if (!(err instanceof BaseError)) return err instanceof Error ? err.message : String(err);
+  if (!(err instanceof BaseError)) return errorText(err);
   const data = revertData(err.walk((e) => revertData(e) !== null));
-  if (!data) return err.shortMessage;
+  if (!data) return redactUrls(err.shortMessage);
   try {
     const decoded = decodeErrorResult({ abi: ERROR_ABI, data });
     return decoded.args && decoded.args.length > 0 ? `${decoded.errorName}(${decoded.args.map(String).join(", ")})` : decoded.errorName;
   } catch {
-    return err.shortMessage;
+    return redactUrls(err.shortMessage);
   }
 }
 
@@ -301,6 +301,15 @@ export class ChainClient implements MarketOps {
   async queueLength(market: Address, kind: QueueKind, matchId: number): Promise<number> {
     const abi = kind === "book" ? whistleBookAbi : whistleExchangeAbi;
     return Number(await this.client.readContract({ address: market, abi, functionName: "queueLength", args: [matchId] }));
+  }
+
+  async queueRoom(market: Address, kind: QueueKind, matchId: number, account: Address): Promise<number> {
+    const abi = kind === "book" ? whistleBookAbi : whistleExchangeAbi;
+    const [max, queued] = await Promise.all([
+      this.client.readContract({ address: market, abi, functionName: "maxQueuedPerAccount" }),
+      this.client.readContract({ address: market, abi, functionName: "queuedBy", args: [matchId, account] }),
+    ]);
+    return Number(max) - Number(queued);
   }
 
   async maxWaitMs(market: Address, kind: QueueKind): Promise<number> {

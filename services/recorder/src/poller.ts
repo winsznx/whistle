@@ -1,5 +1,6 @@
 import type { Logger } from "pino";
 import type { Hex } from "viem";
+import { errorText } from "@whistle/shared";
 import type { ChainRpc } from "./json-rpc.js";
 import { compareLogs, type RawLog } from "./raw-log.js";
 
@@ -72,7 +73,7 @@ export class LogPoller {
         .catch((err: unknown) => {
           this.failures += 1;
           const backoff = Math.min(MAX_BACKOFF_MS, this.opts.intervalMs * 2 ** this.failures);
-          this.opts.log.warn({ chainId: this.chainId, err: String(err), backoffMs: backoff }, "log poll failed");
+          this.opts.log.warn({ chainId: this.chainId, err: errorText(err), backoffMs: backoff }, "log poll failed");
           this.schedule(backoff);
         });
     }, delayMs);

@@ -99,6 +99,11 @@ export interface MarketOps {
   claim(account: LocalAccount, book: Address, betIds: readonly bigint[]): Promise<PendingTx>;
   /** Items still queued on a book or exchange for a match. */
   queueLength(market: Address, kind: QueueKind, matchId: number): Promise<number>;
+  /**
+   * Queue slots `account` has left on a book or exchange for a match: `maxQueuedPerAccount - queuedBy(matchId, account)`.
+   * A bet or take beyond it reverts `TooManyQueued`.
+   */
+  queueRoom(market: Address, kind: QueueKind, matchId: number, account: Address): Promise<number>;
   /** The market's current `maxWaitMs`. */
   maxWaitMs(market: Address, kind: QueueKind): Promise<number>;
   /** Permissionless `processQueue`: matches or voids due items, including `TIMEOUT` refunds. */

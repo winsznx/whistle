@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { GuidedRun, PublisherStatus } from "@whistle/shared";
+import { errorText, type GuidedRun, type PublisherStatus } from "@whistle/shared";
 import { silentLogger, type Logger } from "../log.js";
 import { tokenMatches } from "./truth-ws.js";
 
@@ -50,8 +50,8 @@ export class InternalHttpServer {
       }
       error(res, 404, "not_found", `${req.method ?? "GET"} ${path} is not a route`);
     } catch (err) {
-      this.log.error({ err: String(err), path }, "internal request failed");
-      error(res, 503, "unavailable", err instanceof Error ? err.message : String(err));
+      this.log.error({ err: errorText(err), path }, "internal request failed");
+      error(res, 503, "unavailable", errorText(err));
     }
   }
 

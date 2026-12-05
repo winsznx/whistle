@@ -36,6 +36,9 @@ function short(hash: string): string {
   return `${hash.slice(0, 10)}...${hash.slice(-6)}`;
 }
 
+const PRECISION_NOTE =
+  "Unichain Sepolia and Lasna block times are whole seconds (recorded as second x 1000, never refined to ms); Base Sepolia block times are ms. A whole-second start makes a value read up to 1 s high, a whole-second end up to 1 s low.";
+
 /** `docs/EVIDENCE.md`: the same numbers as `evidence.json`, written for reviewers. */
 export function evidenceMarkdown(e: EvidenceJson): string {
   const c = e.conditions;
@@ -52,16 +55,28 @@ export function evidenceMarkdown(e: EvidenceJson): string {
 
   const hop = section("1. From the feed to each market", e.hopLatency, e, () =>
     table(
-      ["Hop", "Kind", "N", "p50", "p95", "p99", "max", "missing"],
-      e.hopLatency.rows.map((r) => [r.label, r.kind === "play" ? "Play" : "Heartbeat", String(r.n), ms(r.p50), ms(r.p95), ms(r.p99), ms(r.max), String(r.missing)]),
-    ),
+      ["Hop", "Kind", "N", "p50", "p95", "p99", "max", "missing", "Precision"],
+      e.hopLatency.rows.map((r) => [
+        r.label,
+        r.kind === "play" ? "Play" : "Heartbeat",
+        String(r.n),
+        ms(r.p50),
+        ms(r.p95),
+        ms(r.p99),
+        ms(r.max),
+        String(r.missing),
+        r.precision,
+      ]),
+    ) + `\n\n${PRECISION_NOTE}`,
   );
 
   const stop = section("2. Bet stop latency", e.betStop, e, () =>
     table(
-      ["Market chain", "N", "p50", "p95", "p99", "max"],
-      e.betStop.rows.map((r) => [chain(r.chainId), String(r.n), ms(r.p50), ms(r.p95), ms(r.p99), ms(r.max)]),
-    ) + "\n\nTrue event time to the relay mirroring the closing Play (feed lag L plus the loop).",
+      ["Market chain", "N", "p50", "p95", "p99", "max", "Precision"],
+      e.betStop.rows.map((r) => [chain(r.chainId), String(r.n), ms(r.p50), ms(r.p95), ms(r.p99), ms(r.max), r.precision]),
+    ) +
+      "\n\nTrue event time to the relay mirroring the closing Play (feed lag L plus the loop). The true event time is the publisher's ms clock; the end is the relay's block time. " +
+      PRECISION_NOTE,
   );
 
   const wait = section("3. Honest bettor wait", e.honestWait, e, () =>
@@ -78,7 +93,8 @@ export function evidenceMarkdown(e: EvidenceJson): string {
         Object.entries(r.voided).map(([k, v]) => `${k} ${v}`).join(", ") || "0",
         String(r.pending),
       ]),
-    ),
+    ) +
+      "\n\nQueued and matched times both come from the market's own clock: ms on Base Sepolia; on Unichain Sepolia the block second x 1000 + 999 at both ends, so the offset cancels and waits there have 1 s resolution.",
   );
 
   const snipes = section("4. Courtside bot vs Whistle and the control market", e.snipes, e, () =>

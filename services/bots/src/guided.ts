@@ -1,6 +1,6 @@
 import type { Logger } from "pino";
 import type { Address, LocalAccount } from "viem";
-import { CHAIN, CHAINS, OUTCOMES, type GuidedFullTimeMessage, type GuidedStartMessage, type MarketChainId } from "@whistle/shared";
+import { CHAIN, CHAINS, errorText, OUTCOMES, type GuidedFullTimeMessage, type GuidedStartMessage, type MarketChainId } from "@whistle/shared";
 import type { BotsStore } from "./bots-store.js";
 import { BET_STATE, MATCH_STATUS, TxRejected, type MarketOps, type PendingTx } from "./market-ops.js";
 import { minOddsFor, PERSISTENCE, positiveAmount, SIDE, scaleStake, sizeForBudget, USDC, type OutcomeIndex } from "./strategy.js";
@@ -121,7 +121,7 @@ export class GuidedActor {
       this.step(guidedId, step, chainId, tx.hash, result.ok ? label : `${label} (reverted: ${result.error ?? "unknown"})`);
       return result.ok ? result.id : undefined;
     } catch (err) {
-      const reason = err instanceof TxRejected ? err.reason : String(err);
+      const reason = err instanceof TxRejected ? err.reason : errorText(err);
       this.opts.log.warn({ guidedId, step, chainId, reason }, "guided action failed");
       this.step(guidedId, step, chainId, null, `${label} (not sent: ${reason})`);
       return undefined;
@@ -134,7 +134,7 @@ export class GuidedActor {
       try {
         if (ok(await ops.mirror(matchId))) return true;
       } catch (err) {
-        this.opts.log.debug({ matchId, err: String(err) }, "mirror read failed");
+        this.opts.log.debug({ matchId, err: errorText(err) }, "mirror read failed");
       }
       if (this.now() >= deadline) return false;
       await this.sleep(this.opts.pollMs ?? 500);
@@ -203,6 +203,10 @@ export class GuidedActor {
       this.step(guidedId, "honest_bet_queued", chainId, null, "Guided bet: demo wallet balance too low");
       return;
     }
+    if ((await ops.queueRoom(book, "book", state.matchId, this.opts.demo.address)) <= 0) {
+      this.step(guidedId, "honest_bet_queued", chainId, null, `Guided bet not placed on ${CHAINS[chainId].name}: demo wallet at the queue limit for this match`);
+      return;
+    }
     let lastReason = "market not open";
     for (let attempt = 0; attempt < BET_RETRIES; attempt++) {
       try {
@@ -223,7 +227,7 @@ export class GuidedActor {
           return;
         }
       } catch (err) {
-        lastReason = err instanceof TxRejected ? err.reason : String(err);
+        lastReason = err instanceof TxRejected ? err.reason : errorText(err);
       }
       await this.sleep(1_000);
     }

@@ -25,6 +25,8 @@ export interface LatencyRow {
   p99: number | null;
   max: number | null;
   missing: number;
+  /** Timestamp resolution of the two ends and the direction of any rounding bias. */
+  precision: string;
 }
 
 export interface BetStopRow {
@@ -35,6 +37,8 @@ export interface BetStopRow {
   p95: number | null;
   p99: number | null;
   max: number | null;
+  /** Timestamp resolution of the two ends and the direction of any rounding bias. */
+  precision: string;
 }
 
 export interface HonestWaitRow {

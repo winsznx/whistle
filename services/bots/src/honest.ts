@@ -1,6 +1,6 @@
 import type { Logger } from "pino";
 import type { LocalAccount } from "viem";
-import type { MarketChainId } from "@whistle/shared";
+import { errorText, type MarketChainId } from "@whistle/shared";
 import type { BotsStore } from "./bots-store.js";
 import { MATCH_STATUS, TxRejected, type MarketOps } from "./market-ops.js";
 import { bestBackOffer, minOddsFor, pickOutcome, poissonDelayMs, randomStake, scaleStake, USDC, type Rand } from "./strategy.js";
@@ -61,7 +61,7 @@ export class HonestBettor {
           if (r.status === "sent") this.opts.log.info({ bot: "honest", ...r, stake: r.stake.toString() }, "honest bet sent");
           else this.opts.log.debug({ bot: "honest", chainId, type, reason: r.reason }, "honest arrival skipped");
         })
-        .catch((err: unknown) => this.opts.log.warn({ bot: "honest", chainId, type, err: String(err) }, "honest arrival failed"))
+        .catch((err: unknown) => this.opts.log.warn({ bot: "honest", chainId, type, err: errorText(err) }, "honest arrival failed"))
         .finally(() => this.schedule(chainId, type));
     }, poissonDelayMs(this.opts.meanIntervalMs ?? 20_000, this.rand));
     this.timers.add(timer);
@@ -84,6 +84,9 @@ export class HonestBettor {
     const desired = randomStake(this.opts.minStake ?? USDC / 2n, this.opts.maxStake ?? 2n * USDC, this.rand);
     const stake = scaleStake(desired, await ops.usdcBalance(this.opts.account.address), this.opts.minStake ?? USDC / 2n);
     if (stake === null) return { status: "skipped", reason: "balance too low" };
+    if ((await ops.queueRoom(market, type, matchId, this.opts.account.address)) <= 0) {
+      return { status: "skipped", reason: "queue limit per account reached" };
+    }
     const outcome = pickOutcome(mirror.fairOdds, this.rand);
     await ops.ensureAllowance(this.opts.account, market);
     try {

@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiErrorSchema, sseEventSchema } from "@whistle/shared";
 import { openDb, type Db } from "@whistle/shared/db";
+import { framer, type AppDeps } from "../src/app.js";
+import { clientKey } from "../src/client-key.js";
 import { DbTailer } from "../src/stream/tailer.js";
-import { BOOK_BASE, deployments, h, NOW, removeTempDbs, seed, tempDbPath, testApp, type TestApp } from "./fixtures.js";
+import { BOOK_BASE, deployments, h, NOW, removeTempDbs, seed, tempDbPath, testApp, testConfig, type TestApp } from "./fixtures.js";
 
 interface Frame {
   id: string | null;
@@ -49,12 +51,12 @@ class SseReader {
 
 let current: (TestApp & { base: string; writer: Db; controllers: AbortController[] }) | null = null;
 
-async function start(): Promise<NonNullable<typeof current>> {
+async function start(config: Partial<AppDeps["config"]> = {}): Promise<NonNullable<typeof current>> {
   const path = tempDbPath();
   const db = openDb(path);
   seed(db);
   const tailer = new DbTailer(db, () => deployments(), { pollMs: 20, healthMinIntervalMs: 0, now: () => NOW });
-  const fresh = await testApp({ db, tailer }, () => undefined);
+  const fresh = await testApp({ db, tailer, config: testConfig(config) }, () => undefined);
   const base = await fresh.app.listen({ port: 0, host: "127.0.0.1" });
   current = { ...fresh, db, path, base, writer: openDb(path), controllers: [] };
   return current;
@@ -220,10 +222,56 @@ describe("GET /v1/stream", () => {
     expect([sixth.res.status, apiErrorSchema.parse(await sixth.res.json()).error.code]).toEqual([429, "too_many_streams"]);
   });
 
+  it("answers 503 once the global stream cap is reached", async () => {
+    const c = await start({ MAX_STREAMS_TOTAL: 2 });
+    for (let i = 0; i < 2; i++) {
+      const { sse } = await connect(c);
+      await sse?.next();
+    }
+    const third = await connect(c);
+    expect([third.res.status, apiErrorSchema.parse(await third.res.json()).error.code]).toEqual([503, "stream_capacity"]);
+  });
+
+  it("limits new stream connections to 20 a minute per address", async () => {
+    const c = await start({ MAX_STREAMS_PER_IP: 100 });
+    for (let i = 0; i < 20; i++) {
+      const { res, sse } = await connect(c);
+      expect(res.status).toBe(200);
+      await sse?.next();
+    }
+    const limited = await connect(c);
+    expect([limited.res.status, apiErrorSchema.parse(await limited.res.json()).error.code]).toEqual([429, "rate_limited"]);
+  });
+
   it("is not counted against the request rate limit", async () => {
     const c = await start();
     for (let i = 0; i < 60; i++) await c.app.inject({ method: "GET", url: "/v1/runs", remoteAddress: "127.0.0.1" });
     const { res } = await connect(c);
     expect(res.status).toBe(200);
+  });
+});
+
+describe("stream fan-out", () => {
+  it("serializes each event once however many subscribers receive it", () => {
+    const frameOnce = framer();
+    const event = { id: 9, type: "health" as const, data: { ok: true } };
+    const stringify = vi.spyOn(JSON, "stringify");
+    const frames = [frameOnce(event), frameOnce(event), frameOnce(event)];
+    const calls = stringify.mock.calls.length;
+    stringify.mockRestore();
+    expect({ calls, same: new Set(frames).size, text: frames[0] }).toEqual({ calls: 1, same: 1, text: 'id: 9\nevent: health\ndata: {"ok":true}\n\n' });
+  });
+});
+
+describe("clientKey", () => {
+  it("keys IPv6 clients by /64 and IPv4-mapped addresses as IPv4", () => {
+    expect([
+      clientKey("2001:db8:1:2:aaaa:bbbb:cccc:dddd"),
+      clientKey("2001:db8:1:2::1"),
+      clientKey("2001:0db8:0001:0002:ffff::%eth0"),
+      clientKey("2001:db8:1:3::1"),
+      clientKey("::ffff:203.0.113.9"),
+      clientKey("203.0.113.9"),
+    ]).toEqual(["2001:db8:1:2::/64", "2001:db8:1:2::/64", "2001:db8:1:2::/64", "2001:db8:1:3::/64", "203.0.113.9", "203.0.113.9"]);
   });
 });
