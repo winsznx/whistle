@@ -67,14 +67,13 @@ How Whistle uses it:
 - What is published is derived: the time and kind of each goal, card, penalty and period change, as Plays on a public
   testnet feed, plus the final score and goal minutes in `replay-set.json`. Whistle is a non-commercial hackathon demo
   on testnets; test USDC has no value.
-- The mapper tests commit two trimmed fixtures (`services/publisher/test/fixtures/statsbomb/events-*.json`, 18 and 19
-  events with only the fields the mapper reads) out of 3,222 and 3,345 events.
+- No StatsBomb event file is committed. The mapper golden tests download their two input files from StatsBomb's
+  repository at test time (`services/publisher/test/support/fetch-statsbomb.ts`); only the mapped Plays are committed
+  as golden outputs.
 
 Conclusion: use for a non-commercial public demo with attribution fits the research and public-analysis purpose, but
-clause 1.2.1 is broad, and the on-chain Plays and the two trimmed fixtures are small reproductions of StatsBomb data.
-This is a judgement call for the owner. Before submitting: (1) register at the resource centre, (2) show the
-StatsBomb logo and the attribution below wherever replays appear, and (3) if a stricter reading is wanted, delete the
-two fixtures and run the mapper golden tests against `data/raw/` only, or ask StatsBomb for written consent (7).
+clause 1.2.1 is broad, and the on-chain Plays are a small derived reproduction of StatsBomb data. Before submitting:
+(1) register at the resource centre and (2) show the StatsBomb logo and the attribution below wherever replays appear.
 
 Attribution text (with the StatsBomb logo):
 
