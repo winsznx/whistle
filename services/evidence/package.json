@@ -1,0 +1,29 @@
+{
+  "name": "@whistle/evidence",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "tsx src/cli.ts build --runs all",
+    "cli": "tsx src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@whistle/shared": "workspace:*",
+    "better-sqlite3": "13.2.0",
+    "tsx": "4.23.15",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3",
+    "viem": "2.58.10",
+    "vitest": "5.1.2"
+  }
+}
