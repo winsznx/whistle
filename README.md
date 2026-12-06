@@ -156,7 +156,7 @@ All testnet. Explorer links open Uniscan, Basescan and Reactscan.
 | Unichain Sepolia | Circle testnet USDC | [`0x31d0220469e10c4E71834a79b1f276d740d3768F`](https://sepolia.uniscan.xyz/address/0x31d0220469e10c4E71834a79b1f276d740d3768F) |
 <!-- /evidence:contracts -->
 
-Every deployed contract is verified with an exact source match on [Sourcify](https://sourcify.dev): the feed, reactive contract, both relays, both clocks, both books, both control books, all four vaults and both exchanges. The verified source shows on Reactscan for Lasna ([WhistleReactive](https://lasna.reactscan.net/address/0x19502Bc1499375bFaEBDE4eb585b02173E71882B)) and on Blockscout for [Base Sepolia](https://base-sepolia.blockscout.com/address/0x222cd4F43a07A9D2B233172516827a9c5A084554?tab=contract) and [Unichain Sepolia](https://unichain-sepolia.blockscout.com/address/0x6ceCe1f7cf2Cc920a87F5b99fe02F85EC2733f05?tab=contract).
+Every deployed contract has verified source: all 15 contracts on Base Sepolia and Unichain Sepolia on [Basescan](https://sepolia.basescan.org/address/0x222cd4F43a07A9D2B233172516827a9c5A084554#code) and [Uniscan](https://sepolia.uniscan.xyz/address/0x6ceCe1f7cf2Cc920a87F5b99fe02F85EC2733f05#code), and all 16 including the reactive contract with an exact match on [Sourcify](https://sourcify.dev), which [Reactscan](https://lasna.reactscan.net/address/0x19502Bc1499375bFaEBDE4eb585b02173E71882B) and Blockscout read.
 
 | Contract | What it does |
 |---|---|
